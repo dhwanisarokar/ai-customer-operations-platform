@@ -22,23 +22,31 @@ The platform is designed around a key principle: **AI assists the support team; 
 
 ## Screenshots
 
-Captured from a local development instance with demo data.
+Captured locally using demo data.
 
-**Embeddable web chat.** A visitor asks about the refund policy on a customer's website. With automatic answers enabled, the assistant replies from the organization's published knowledge only.
+### Shared inbox and AI-assisted support
 
-![Web chat widget embedded on a sample page, with an AI assistant answer about the refund policy](docs/screenshots/web-chat-widget-ai-answer.png)
+Review customer conversations, manage priority and assignment, add internal notes, and generate knowledge-grounded reply suggestions. AI drafts remain editable, and customer-facing replies are not sent until a team member sends them.
 
-**Human-approved AI suggestions.** "Ask AI" drafts an editable reply based on the published _Refund Policy_ article. Nothing is sent until a team member sends it.
+![Shared inbox with an AI-assisted conversation](docs/screenshots/shared-inbox.png)
 
-![A conversation with an AI suggested reply based on the Refund Policy article, ready to edit before sending](docs/screenshots/ai-suggested-reply.png)
+### Human-reviewed AI replies
 
-**Shared inbox.** Web chat and customer portal conversations in one place, with status, priority, assignee and handling mode, internal notes visible only to the team, and AI agent messages marked as not based on the knowledge base when no article matched.
+Generate a suggested reply from published knowledge, see which published article it is based on, edit the response, and decide whether to send it.
 
-![The shared inbox listing conversations from web chat and the customer portal, with an open conversation showing an internal note and an AI agent message](docs/screenshots/shared-inbox.png)
+![AI suggested reply based on the published Refund Policy](docs/screenshots/ai-suggested-reply.png)
 
-**Web chat and channel settings.** Widget and automatic-AI toggles, the install snippet, the customer portal, and the email channel, which shows as not set up because only a fake provider exists.
+### Embeddable web chat
 
-![The Web chat settings page with widget options, install snippet, customer portal and email status](docs/screenshots/web-chat-settings.png)
+Visitors can ask questions through the embedded widget. Customer-facing AI answers are restricted to published knowledge and can hand off to a human.
+
+![Embedded web chat showing a knowledge-grounded answer](docs/screenshots/web-chat-widget-ai-answer.png)
+
+### Channel and customer experience settings
+
+Configure the web chat widget and customer portal. Email is shown as not available because no email provider or domain is configured; only a simulated provider exists in this implementation.
+
+![Web chat, portal, and email configuration](docs/screenshots/web-chat-settings.png)
 
 ## Engineering and quality
 
@@ -90,6 +98,8 @@ Browser ──▶ Web (Next.js: UI, API routes, SSE, widget page) ──▶ Post
 
 Two processes share the database and Redis: the **web** process and the **background worker**. Queue jobs are hints; PostgreSQL holds the state, so a lost job is re-created and a repeated one is harmless
 ([architecture](docs/architecture.md), [decisions](docs/decisions)).
+
+[View the architecture diagram and design details](docs/architecture.md).
 
 ## Getting started (local development)
 
