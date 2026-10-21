@@ -20,6 +20,26 @@ The platform is designed around a key principle: **AI assists the support team; 
 - **Customer portal:** Authenticated customers can view their conversations and access help articles.
 - **Reliability and testing:** Durable domain events, tenant-isolation constraints, security headers, and CI using disposable PostgreSQL and Redis services.
 
+## Screenshots
+
+Captured from a local development instance with demo data.
+
+**Embeddable web chat.** A visitor asks about the refund policy on a customer's website. With automatic answers enabled, the assistant replies from the organization's published knowledge only.
+
+![Web chat widget embedded on a sample page, with an AI assistant answer about the refund policy](docs/screenshots/web-chat-widget-ai-answer.png)
+
+**Human-approved AI suggestions.** "Ask AI" drafts an editable reply based on the published _Refund Policy_ article. Nothing is sent until a team member sends it.
+
+![A conversation with an AI suggested reply based on the Refund Policy article, ready to edit before sending](docs/screenshots/ai-suggested-reply.png)
+
+**Shared inbox.** Web chat and customer portal conversations in one place, with status, priority, assignee and handling mode, internal notes visible only to the team, and AI agent messages marked as not based on the knowledge base when no article matched.
+
+![The shared inbox listing conversations from web chat and the customer portal, with an open conversation showing an internal note and an AI agent message](docs/screenshots/shared-inbox.png)
+
+**Web chat and channel settings.** Widget and automatic-AI toggles, the install snippet, the customer portal, and the email channel, which shows as not set up because only a fake provider exists.
+
+![The Web chat settings page with widget options, install snippet, customer portal and email status](docs/screenshots/web-chat-settings.png)
+
 ## Engineering and quality
 
 - **Architecture:** Modular monolith with a Next.js web application and a separate background worker.
