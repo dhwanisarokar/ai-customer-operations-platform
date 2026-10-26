@@ -45,3 +45,4 @@ next-env.d.ts
 # generated
 /src/generated/
 
+ai-customer-operations-worker.tar.gz
