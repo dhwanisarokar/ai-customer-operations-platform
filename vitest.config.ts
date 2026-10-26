@@ -18,6 +18,8 @@ export default defineConfig({
     // Integration suites share one database.
     fileParallelism: false,
     include: ["src/**/*.test.{ts,tsx}", "tests/**/*.test.{ts,tsx}"],
+    // Prints (once, changing nothing) whether the integration suites will run or be skipped.
+    globalSetup: ["./tests/global-setup.ts"],
     setupFiles: ["./tests/setup.ts"],
   },
 });
