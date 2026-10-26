@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { isValidEmailDomain } from "./email-domain";
+import { KNOWN_EMAIL_PROVIDERS } from "./email-providers";
 
 /** A bounded positive integer; an empty value is unset. The upper bound keeps a typo from disabling the control. */
 const boundedInt = (max: number) =>
@@ -47,8 +48,13 @@ const serverSchema = z.object({
   // production). Unset = email integration unavailable on this deployment.
   EMAIL_PROVIDER: z.preprocess(
     (value) => (value === "" ? undefined : value),
-    z.enum(["fake"]).optional(),
+    z.enum(KNOWN_EMAIL_PROVIDERS).optional(),
   ),
+  // Credentials of a LIVE provider (Phase D; no live provider exists yet, the fake needs neither). Declared here so every
+  // email variable is documented in one place; their presence and shape are checked per process by
+  // src/server/email/config.ts (names only in any error), and they are server-only: never NEXT_PUBLIC_*.
+  EMAIL_PROVIDER_API_KEY: optionalString,
+  EMAIL_WEBHOOK_SECRET: optionalString,
   // The domain organizations' support addresses live on (platform-controlled addresses; custom domains are
   // deferred): <chosen name>@EMAIL_PLATFORM_DOMAIN. Lowercase host name, e.g. mail.example.com.
   EMAIL_PLATFORM_DOMAIN: z.preprocess(
@@ -82,14 +88,23 @@ const refinedServerSchema = serverSchema.refine(
 
 export type ServerEnv = z.infer<typeof serverSchema>;
 
+/** Every variable the server schema knows (the smoke test blanks them all so a developer's `.env` cannot change its result). */
+export const SERVER_ENV_KEYS: readonly string[] = Object.keys(serverSchema.shape);
+
+/** The NAMES of the variables `source` gets wrong (never a value). Empty = valid. The one place that decides it. */
+export function invalidServerEnvKeys(source: Record<string, string | undefined>): string[] {
+  const result = refinedServerSchema.safeParse(source);
+  if (result.success) return [];
+  return [...new Set(result.error.issues.map((i) => i.path.join(".")))];
+}
+
 /** Parses and validates environment variables. Throws listing invalid keys (never values). */
 export function parseServerEnv(source: Record<string, string | undefined>): ServerEnv {
-  const result = refinedServerSchema.safeParse(source);
-  if (!result.success) {
-    const keys = [...new Set(result.error.issues.map((i) => i.path.join(".")))].join(", ");
-    throw new Error(`Invalid environment configuration: ${keys}`);
+  const invalid = invalidServerEnvKeys(source);
+  if (invalid.length > 0) {
+    throw new Error(`Invalid environment configuration: ${invalid.join(", ")}`);
   }
-  return result.data;
+  return refinedServerSchema.parse(source);
 }
 
 let cached: ServerEnv | undefined;

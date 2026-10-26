@@ -1,3 +1,4 @@
+import { describeEmailProblems, evaluateEmailConfiguration } from "@/server/email/config";
 import { parseServerEnv } from "./env";
 
 /**
@@ -12,6 +13,7 @@ import { parseServerEnv } from "./env";
  *  - build-time:   `NEXT_PUBLIC_*` (inlined into the browser bundle by `next build`)
  *  - web runtime:  the `web` list below
  *  - worker:       the `worker` list below
+ *  - email:        `EMAIL_PROVIDER` and, for a live provider, its credentials (see `src/server/email/config.ts`)
  *  - optional:     everything else in `src/lib/env.ts` (has a default, or the feature is simply off)
  *  - test-only:    `TEST_DATABASE_URL`, `TEST_REDIS_URL` (never read by the application)
  */
@@ -60,6 +62,15 @@ export function productionConfigProblems(role: ProcessRole, source: Source): str
     parseServerEnv(source);
   } catch (error) {
     if (error instanceof Error) problems.push(error.message.split("\n")[0]);
+  }
+
+  // The email configuration, decided by the SAME function the readiness endpoint and the check script use
+  // (`src/server/email/config.ts`), so what stops a process is exactly what they report.
+  const email = evaluateEmailConfiguration(role, source, { production: true });
+  if (email.problems.length > 0) {
+    problems.push(
+      `invalid email configuration: ${describeEmailProblems(email.problems).join("; ")}`,
+    );
   }
 
   // A process-local queue or realtime bus cannot connect a separate web process and worker.

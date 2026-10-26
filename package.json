@@ -22,6 +22,7 @@
     "ai:tools-smoke": "tsx scripts/ai-tools-smoke.ts",
     "worker": "tsx scripts/automation-worker.ts",
     "email:resolve-unknown": "tsx scripts/resolve-unknown-email.ts",
+    "email:check-config": "tsx scripts/check-email-config.ts",
     "bench:automation": "tsx scripts/automation-latency.ts"
   },
   "dependencies": {

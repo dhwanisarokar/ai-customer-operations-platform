@@ -25,6 +25,24 @@ A refused provider is **never used in a weaker mode**: outbound email is simply 
 queued earlier is not delivered and is not lost), the reasons are logged once (codes only) and counted
 (`email_provider_rejected_total{reason}`). Inbound handling and address setup are unaffected.
 
+## Configuration contract (Phase D)
+
+`src/server/email/config.ts` is the one place that says which variables a provider needs and what "missing" and "malformed" mean. No provider is selected, so it is provider-neutral and covers only what the `EmailProvider` interface needs; account ids, regions and endpoints are added with the adapter that needs them.
+
+| Variable                 | web                      | worker   | Rule                                                                                                                                   |
+| ------------------------ | ------------------------ | -------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `EMAIL_PROVIDER`         | choose                   | choose   | unset = email off (healthy); `fake` = development and tests only (refused in production); a name this build does not know is malformed |
+| `EMAIL_PROVIDER_API_KEY` | required (live provider) | required | printable ASCII, no spaces, 8 to 512 characters                                                                                        |
+| `EMAIL_WEBHOOK_SECRET`   | required (live provider) | not used | printable ASCII, no spaces, 24 to 512 characters; verifies inbound and delivery notifications                                          |
+| `EMAIL_PLATFORM_DOMAIN`  | required (live provider) | not used | lowercase host name; organizations send from `<name>@<domain>` (so there is no separate sender variable)                               |
+
+- **One decision, one provider list.** `evaluateEmailConfiguration` (= the contract plus what the environment schema says about the `EMAIL_*` variables) is what startup of the web process and of the worker, `GET /api/health/email`, `npm run email:check-config` and `loadEmailProviderConfig` all call, and `src/lib/email-providers.ts` is the single list of provider names that both the schema and the contract read. A test runs 162 combinations of provider, domain, key and secret through all of them and fails if they ever disagree. The provider NAME is matched exactly like the schema does (only unset or empty means off; `" fake "` or `FAKE` is malformed, never corrected).
+- **Both processes apply the same rules** at startup (`assertRuntimeConfig` calls the same decision): in production an incomplete or malformed live configuration stops the process with the variable NAMES and kinds (`missing`, `malformed`, `not_allowed`) and never a value. Development and tests never need credentials, and nothing falls back from a live provider to the fake or the other way round.
+- **Secrets** are `Secret` objects in the typed `EmailProviderConfig` (`loadEmailProviderConfig`): they print as `[redacted]` in logs, JSON and `util.inspect`, and a test fails if a client component or anything under `components`, `features` or `hooks` references them.
+- **Validate without sending anything:** `npm run email:check-config -- --role web|worker [--production]` reads the environment, prints names and kinds only, contacts nothing, exits 1 when misconfigured. `GET /api/health/email` reports the running web process (coarse states). Startup does not depend on provider connectivity.
+- **`loadEmailProviderConfig`** is the only intended reader of the credentials and has no caller yet (no adapter exists). It returns `null` for off and for the fake, a typed config with `Secret` values for a ready live provider, and throws names only otherwise. Its shape is deliberately limited to what the interface needs today; the adapter that needs more (an account id, a region) adds a field with its own validation and test.
+- **Not covered, by design:** a stopped or differently configured worker is invisible to the web process. The worker refuses to start with an invalid configuration, and a stopped worker shows in `/api/health/background`.
+
 ## What each declaration means, and the evidence it needs
 
 | Declaration               | Meaning                                                                                                                               | Evidence needed before it may be set                                                                                                                                                      |
@@ -43,7 +61,7 @@ Also required, and not expressible as a number:
 - **Signed webhooks and replay**: algorithm and what it covers, freshness window, retry horizon, replay key stability (see [email-adapter-contract](email-adapter-contract.md)).
 - **Receipts**: which events exist, what "delivered" means, ids stable across retries, bounce latency, and that the provider message id is unique.
 - **Bounce and complaint semantics**, and what the provider suppresses on its own.
-- **Credentials**: stored in the deployment's secret store (not `.env` files in the repository), least privilege (send and lookup only, no account administration), a documented rotation procedure, and what happens to in-flight sends during rotation. Today the application has no design for this: `EMAIL_PROVIDER` accepts only `fake`.
+- **Credentials**: stored in the deployment's secret store (not `.env` files in the repository), least privilege (send and lookup only, no account administration), a documented rotation procedure, and what happens to in-flight sends during rotation. Since Phase D the variables are declared and validated (see "Configuration contract" below); `EMAIL_PROVIDER` still accepts only `fake`.
 - **Provider rate limits and quotas** against the platform's own limits (`EMAIL_OUTBOUND_*`, see [email-operations](email-operations.md)); the platform's limits must be lower, so the provider's are never the first line of defence.
 - **Monitoring**: the metrics and alerts for the provider's error classes are wired before traffic.
 
