@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { MAX_ADDRESS_LENGTH } from "./address";
+import type { DeliveryReceipt } from "./delivery-events";
 import type { ReplayPolicy } from "./replay-policy";
 import { senderAuthSchema } from "./sender-auth";
 
@@ -81,16 +82,12 @@ export type VerifiedWebhook =
 
 // ---- delivery events ---------------------------------------------------------------------------------
 
-export type DeliveryEvent = {
-  /** The provider's id of the event: idempotency key of event handling. */
-  eventId: string;
-  /** The provider's id of the OUTBOUND message the event is about. */
-  providerMessageId: string;
-  type: "delivered" | "bounced" | "complained" | "failed";
-  /** Short machine code, never provider text. */
-  code: string | null;
-  occurredAt: Date;
-};
+/**
+ * A delivery receipt, normalized by the adapter. The canonical type lives in `delivery-events.ts` (it carries the rules
+ * for ordering, duplicates and correlation); there is deliberately no second, provider-facing shape. `eventId` is
+ * namespaced by the adapter (`<provider>:<account>:<event id>`) and stable across the provider's retries.
+ */
+export type DeliveryEvent = DeliveryReceipt;
 
 // ---- outbound ----------------------------------------------------------------------------------------
 

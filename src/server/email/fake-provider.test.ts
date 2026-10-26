@@ -78,7 +78,52 @@ describe("FakeEmailProvider specifics", () => {
     expect(result).toMatchObject({
       ok: true,
       kind: "delivery",
-      event: { eventId: "evt-1", providerMessageId: "pm-9", type: "bounced", code: "mailbox_full" },
+      event: {
+        eventId: "fake:evt-1",
+        providerMessageId: "pm-9",
+        type: "bounced",
+        code: "mailbox_full",
+      },
+    });
+  });
+
+  it("maps its older 'failed' event to the canonical 'rejected' receipt and keeps the provider's own timestamp", () => {
+    const provider = new FakeEmailProvider("s");
+    const sendId = "0b0f3d5e-5c1e-4a53-9a39-0a3c2f0f6a11";
+    const { headers, rawBody } = provider.signedWebhook({
+      type: "delivery",
+      id: "evt-2",
+      providerMessageId: "pm-9",
+      sendId,
+      event: "failed",
+      code: null,
+      occurredAt: "2026-01-01T10:00:00.000Z",
+    });
+    expect(provider.verifyWebhook({ headers, rawBody })).toMatchObject({
+      ok: true,
+      kind: "delivery",
+      replayKey: "fake:evt-2",
+      event: {
+        eventId: "fake:evt-2",
+        type: "rejected",
+        sendId,
+        occurredAt: new Date("2026-01-01T10:00:00.000Z"),
+      },
+    });
+  });
+
+  it("refuses a delivery event whose code is not a machine code", () => {
+    const provider = new FakeEmailProvider("s");
+    const { headers, rawBody } = provider.signedWebhook({
+      type: "delivery",
+      id: "evt-3",
+      providerMessageId: "pm-9",
+      event: "bounced",
+      code: "Mailbox full: user unknown",
+    });
+    expect(provider.verifyWebhook({ headers, rawBody })).toEqual({
+      ok: false,
+      reason: "malformed",
     });
   });
 

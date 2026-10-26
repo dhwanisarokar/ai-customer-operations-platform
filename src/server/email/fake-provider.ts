@@ -57,8 +57,16 @@ const webhookBody = z.discriminatedUnion("type", [
     type: z.literal("delivery"),
     id: z.string().min(1).max(200),
     providerMessageId: z.string().min(1).max(256),
-    event: z.enum(["delivered", "bounced", "complained", "failed"]),
-    code: z.string().max(64).nullable(),
+    /** Our send id, when the (fake) provider echoes it back. */
+    sendId: z.uuid().optional(),
+    /** When the provider says it happened (ISO); defaults to the webhook timestamp. */
+    occurredAt: z.iso.datetime().optional(),
+    // "failed" is the fake's older name for a provider rejection; it maps to the canonical `rejected`.
+    event: z.enum(["accepted", "delivered", "bounced", "complained", "failed", "rejected"]),
+    code: z
+      .string()
+      .regex(/^[a-z0-9_]{1,64}$/)
+      .nullable(),
   }),
 ]);
 
@@ -165,11 +173,12 @@ export class FakeEmailProvider implements EmailProvider {
       return { ok: true, kind: "inbound", providerRef: body.ref, replayKey: `fake:${body.id}` };
     }
     const event: DeliveryEvent = {
-      eventId: body.id,
+      eventId: `fake:${body.id}`,
       providerMessageId: body.providerMessageId,
-      type: body.event,
+      sendId: body.sendId ?? null,
+      type: body.event === "failed" ? "rejected" : body.event,
       code: body.code,
-      occurredAt: new Date(Number(timestamp) * 1000),
+      occurredAt: body.occurredAt ? new Date(body.occurredAt) : new Date(Number(timestamp) * 1000),
     };
     return { ok: true, kind: "delivery", event, replayKey: `fake:${body.id}` };
   }

@@ -28,6 +28,7 @@ const delivery = (over: Partial<EmailDeliveryJson> = {}): EmailDeliveryJson => (
   acceptedAt: null,
   failedAt: null,
   failure: null,
+  receipt: null,
   ...over,
 });
 
@@ -165,6 +166,46 @@ describe("ConversationTimeline: email delivery state", () => {
     expect(line()).toHaveTextContent(/not confirmed/i);
     expect(line()).not.toHaveTextContent(/\bdelivered\b/i);
     expect(line()).not.toHaveTextContent(/failed|unknown/i);
+  });
+
+  it("a delivered receipt says the provider reports delivery to the mail server, never that it was read", () => {
+    render1(
+      delivery({
+        state: "accepted",
+        receipt: { outcome: "delivered", complained: false, at: "2026-01-01T10:01:00.000Z" },
+      }),
+    );
+    expect(line()).toHaveTextContent(/delivered .*reached the customer's mail server/i);
+    expect(line()).toHaveAttribute("data-delivery-state", "accepted");
+    expect(line()).toHaveAttribute("data-delivery-receipt", "delivered");
+    expect(line()).toHaveAttribute("role", "status");
+    expect(line()).not.toHaveTextContent(/not confirmed|read|bounced/i);
+  });
+
+  it("a complaint is mentioned next to the delivery", () => {
+    render1(
+      delivery({
+        state: "accepted",
+        receipt: { outcome: "delivered", complained: true, at: "2026-01-01T10:01:00.000Z" },
+      }),
+    );
+    expect(line()).toHaveTextContent(/reported it as spam/i);
+  });
+
+  it.each([
+    ["bounced", /bounced .*did not receive/i],
+    ["rejected", /rejected by the mail provider .*did not receive/i],
+  ] as const)("a %s receipt is a clear problem, as an alert", (outcome, text) => {
+    render1(
+      delivery({
+        state: "accepted",
+        receipt: { outcome, complained: false, at: "2026-01-01T10:01:00.000Z" },
+      }),
+    );
+    expect(line()).toHaveTextContent(text);
+    expect(line()).toHaveAttribute("role", "alert");
+    expect(line()).toHaveAttribute("data-delivery-receipt", outcome);
+    expect(line()).not.toHaveTextContent(/not confirmed/i);
   });
 
   it.each([

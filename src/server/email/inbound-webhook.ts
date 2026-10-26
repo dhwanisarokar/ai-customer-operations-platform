@@ -1,7 +1,9 @@
 import { createLogger } from "@/lib/logger";
 import { metrics } from "@/server/observability/metrics";
 import { emailInboundRepository } from "@/server/repositories/email-inbound";
+import type { DeliveryReceipt } from "./delivery-events";
 import { emailAvailable, getEmailProvider } from "./index";
+import { processDeliveryReceipt } from "./delivery-receipts";
 import { ingestInboundEmail, type InboundResult } from "./inbound";
 import { requiredLedgerRetentionDays } from "./replay-policy";
 
@@ -56,10 +58,8 @@ export async function handleInboundWebhook(request: {
       : { status: 401, body: { status: "unauthorized" } };
   }
 
-  // Delivery receipts belong to the outbound stage (9.3); nothing sends email yet, so there is nothing to update.
-  if (verified.kind === "delivery") {
-    return { status: 200, body: { status: "ignored" } };
-  }
+  if (verified.kind === "delivery")
+    return handleDeliveryReceipt(verified.event, verified.replayKey);
 
   if (await emailInboundRepository.hasWebhookEvent(verified.replayKey)) {
     return { status: 200, body: { status: "duplicate" } };
@@ -85,6 +85,34 @@ export async function handleInboundWebhook(request: {
     status: 200,
     body: { status: summary.outcome.toLowerCase(), results: results.map((r) => r.status) },
   };
+}
+
+/**
+ * A verified delivery receipt: replay check, correlation with one of OUR sends, storage (see `delivery-receipts.ts`).
+ * A receipt about a send we do not know yet is answered 503 and is NOT recorded in the ledger, so the provider's retry
+ * can still apply it once the send's provider message id is stored. Receipts that can never be applied are
+ * acknowledged (a retry would not help) and recorded as ignored.
+ */
+async function handleDeliveryReceipt(
+  event: DeliveryReceipt,
+  replayKey: string,
+): Promise<WebhookResponse> {
+  if (await emailInboundRepository.hasWebhookEvent(replayKey)) {
+    return { status: 200, body: { status: "duplicate" } };
+  }
+  const result = await processDeliveryReceipt(event);
+  if (result.status === "unmatched") return { status: 503, body: { status: "unmatched" } };
+  if (result.status === "quarantined") {
+    await emailInboundRepository.recordWebhookEvent(
+      replayKey,
+      "IGNORED",
+      `receipt_${result.reason}`,
+    );
+    return { status: 200, body: { status: "ignored" } };
+  }
+  const outcome = result.status === "applied" ? "PROCESSED" : "DUPLICATE";
+  await emailInboundRepository.recordWebhookEvent(replayKey, outcome, null);
+  return { status: 200, body: { status: outcome.toLowerCase() } };
 }
 
 function summarize(results: InboundResult[]) {

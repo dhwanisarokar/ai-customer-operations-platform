@@ -68,6 +68,7 @@ model Organization {
   domainEventOutbox   DomainEventOutbox[]
   outboundEmails      OutboundEmail[]
   outboundEmailAudits OutboundEmailAudit[]
+  emailDeliveryEvents EmailDeliveryEvent[]
 
   @@map("organizations")
 }
@@ -1019,6 +1020,14 @@ model OutboundEmail {
   finalReason       String?
   sentAt            DateTime?
   failedAt          DateTime?
+  // What the provider's delivery receipts say happened AFTER acceptance (Phase A). Derived from `email_delivery_events`
+  // (a monotone fold, see delivery-events.ts) and never read by the send state machine: `status` stays "the provider
+  // accepted it". NONE until a receipt arrives.
+  deliveryLevel     EmailDeliveryLevel  @default(NONE)
+  // NEGATIVE only: a permanent bounce or a rejection after acceptance.
+  deliveryNegative  EmailDeliveryNegative?
+  complained        Boolean             @default(false)
+  deliveryUpdatedAt DateTime?
   createdAt         DateTime            @default(now())
   updatedAt         DateTime            @default(now())
 
@@ -1027,6 +1036,7 @@ model OutboundEmail {
   message       Message              @relation(fields: [messageId, conversationId, organizationId], references: [id, conversationId, organizationId], onDelete: Cascade)
   emailSettings EmailSettings        @relation(fields: [emailSettingsId, organizationId], references: [id, organizationId], onDelete: Cascade)
   audits        OutboundEmailAudit[]
+  deliveryEvents EmailDeliveryEvent[]
 
   @@unique([organizationId, rfcMessageId])
   // Target of the composite foreign key of outbound_email_audits (an audit row can only name its own organization's send).
@@ -1070,4 +1080,55 @@ model OutboundEmailAudit {
   @@index([outboundEmailId, createdAt])
   @@index([organizationId, createdAt])
   @@map("outbound_email_audits")
+}
+
+// ---- Outbound email: delivery receipts (Phase A) ---------------------------------------------------------------
+
+enum EmailReceiptType {
+  ACCEPTED
+  DELIVERED
+  BOUNCED
+  REJECTED
+  COMPLAINED
+}
+
+// The folded outcome of a send's receipts: only ever goes UP (NONE < ACCEPTED < DELIVERED < NEGATIVE).
+enum EmailDeliveryLevel {
+  NONE
+  ACCEPTED
+  DELIVERED
+  NEGATIVE
+}
+
+enum EmailDeliveryNegative {
+  BOUNCED
+  REJECTED
+}
+
+// One verified provider receipt about one of OUR sends, kept as received (an audit trail) even when it did not change
+// the outcome (a duplicate-in-effect, a late "delivered" after a bounce). The organization is the matched send's own: it is
+// never read from a payload, and the composite foreign key makes a row for another tenant's send impossible. `eventId`
+// is namespaced by the adapter (`<provider>:<id>`) and unique, so a provider retry (or a replay after the ledger was purged)
+// can never be stored twice. No provider text, no addresses.
+model EmailDeliveryEvent {
+  id                String           @id @default(uuid()) @db.Uuid
+  organizationId    String           @db.Uuid
+  outboundEmailId   String           @db.Uuid
+  eventId           String           @unique
+  providerMessageId String
+  type              EmailReceiptType
+  // Short machine code ("mailbox_full"); never provider text.
+  code              String?
+  // When the provider says it happened (informational: never used to order events).
+  occurredAt        DateTime
+  receivedAt        DateTime         @default(now())
+  // Whether folding this receipt moved the send's outcome.
+  changedOutcome    Boolean
+
+  organization  Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  outboundEmail OutboundEmail @relation(fields: [outboundEmailId, organizationId], references: [id, organizationId], onDelete: Cascade)
+
+  @@index([outboundEmailId, receivedAt])
+  @@index([organizationId, receivedAt])
+  @@map("email_delivery_events")
 }

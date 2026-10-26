@@ -323,7 +323,7 @@ export async function createOutboundReply(
 }
 
 /** A hint to staff clients that a delivery changed: they refetch the (authorized) message list. Best effort. */
-async function publishDeliveryChanged(row: {
+export async function publishDeliveryChanged(row: {
   organizationId: string;
   conversationId: string;
   messageId: string;

@@ -85,13 +85,13 @@ drops mail from its own domain and from mailer-daemon/postmaster senders.
 - **Bound the call.** The worker times the call out at 45 s and treats the outcome as ambiguous; an adapter should use a shorter client timeout and classify it as ambiguous itself. `sendEmail` receives an `AbortSignal` the worker aborts when it stops waiting; drop the request if you can, but the platform never assumes that cancelled anything (that is what `lateAcceptanceCeilingMs` is for).
 - **What the platform does with each class** is in [email-outbound](email-outbound.md): no blind resend after an ambiguous outcome unless the lookup proves it safe or the provider is idempotent; otherwise the send stays UNKNOWN.
 
-## 8. Delivery receipts and bounces (future; rules fixed in Phase 9.4)
+## 8. Delivery receipts and bounces (rules from Phase 9.4, persisted since Phase A)
 
-Not implemented, but an adapter that will emit them must follow `src/server/email/delivery-events.ts`: normalize each provider event to the strict receipt shape
+The platform side exists (`delivery-receipts.ts`, table `email_delivery_events`); no real adapter emits receipts yet. `VerifiedWebhook` returns `{ kind: "delivery", event }` where `event` is the ONE canonical `DeliveryReceipt` (`DeliveryEvent` is an alias). An adapter that emits them must follow `src/server/email/delivery-events.ts`: normalize each provider event to the strict receipt shape
 (`eventId`, `providerMessageId`, `sendId?`, `type` in accepted / delivered / bounced / rejected / complained, `occurredAt`, a coded `code`; no organization, no
 recipient, no provider text); report only PERMANENT bounces (drop temporary deferrals); namespace and stabilize the event id exactly like a replay key; verify the webhook
 with the same signature, freshness and size rules as inbound; and never label acceptance as delivery. Correlation by `providerMessageId` requires that id to be unique in
-the store; zero, several or a disagreeing `sendId` quarantine the event. The outcome only ever moves up (duplicates and out-of-order events are harmless), and a
+the store (it is checked at correlation time, not by an index); several matches or a disagreeing `sendId` quarantine the event, and no match at all is answered 503 so the provider retries (the id may not be stored yet). The outcome only ever moves up (duplicates and out-of-order events are harmless), and a
 bounce outranks a delivery. Document, per provider, what its "delivered" means (usually the recipient's server accepted it) and how long it retries before bouncing.
 
 ## Checklist before connecting the first real provider

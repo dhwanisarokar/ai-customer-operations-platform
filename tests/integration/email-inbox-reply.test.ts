@@ -628,6 +628,7 @@ describeDb("staff inbox: replying by email and seeing delivery state", () => {
         "acceptedAt",
         "failedAt",
         "failure",
+        "receipt",
         "retryAt",
         "state",
       ]);

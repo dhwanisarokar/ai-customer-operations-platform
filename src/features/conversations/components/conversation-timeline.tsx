@@ -196,6 +196,15 @@ const FAILURE_TEXT: Record<NonNullable<EmailDeliveryJson["failure"]>, string> = 
   operator_confirmed_not_sent: "An operator confirmed it was not sent.",
 };
 
+/** What the provider's receipts say, in plain words: "delivered" means the recipient's mail server took it, nothing more. */
+const RECEIPT_TEXT: Record<NonNullable<EmailDeliveryJson["receipt"]>["outcome"], string> = {
+  delivered: "Delivered · the mail provider reports it reached the customer's mail server",
+  bounced: "Bounced · the customer did not receive this email",
+  rejected:
+    "Rejected by the mail provider after it was accepted · the customer did not receive this email",
+};
+const SPAM_TEXT = ". The customer reported it as spam.";
+
 /**
  * The persisted delivery state of an outbound email, in plain words. "Accepted" never claims delivery: the provider
  * took the email, and nothing here confirms it reached the customer's inbox. "Unknown" is neither success nor failure.
@@ -214,22 +223,27 @@ function EmailDeliveryLine({ delivery }: { delivery: EmailDeliveryJson }) {
     unknown:
       "Outcome unknown \u00b7 it may or may not have been delivered. Check before sending it again.",
   };
+  const receipt = delivery.receipt;
+  const negative = receipt?.outcome === "bounced" || receipt?.outcome === "rejected";
+  if (receipt)
+    text.accepted = RECEIPT_TEXT[receipt.outcome] + (receipt.complained ? SPAM_TEXT : "");
   const Icon = {
     queued: ClockIcon,
     sending: ClockIcon,
-    accepted: CheckIcon,
+    accepted: negative ? TriangleAlertIcon : CheckIcon,
     retrying: ClockIcon,
     failed: TriangleAlertIcon,
     unknown: CircleHelpIcon,
   }[state];
   return (
     <p
-      role={state === "failed" || state === "unknown" ? "alert" : "status"}
+      role={state === "failed" || state === "unknown" || negative ? "alert" : "status"}
       aria-label={`Email delivery: ${state}`}
       data-delivery-state={state}
+      data-delivery-receipt={receipt?.outcome}
       className={cn(
         "flex items-start gap-1.5 text-xs",
-        state === "failed" && "text-destructive",
+        (state === "failed" || negative) && "text-destructive",
         state === "unknown" && "text-chart-2 font-medium",
         state !== "failed" && state !== "unknown" && "text-muted-foreground",
       )}

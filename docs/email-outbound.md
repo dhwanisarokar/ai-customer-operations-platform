@@ -162,7 +162,7 @@ repository function by hand was withdrawn: that function had no authorization, n
 
 ## Known gaps and production risks
 
-- No delivery receipts or bounce handling yet (inbound `delivery` notifications are still acknowledged and ignored); `SENT` means "the provider accepted it", not "delivered", and the inbox says so.
+- Delivery receipts are stored and shown (Phase A), but only the fake provider emits them; there is no suppression list and no bounce-email parsing yet. `SENT` still means "the provider accepted it", not "delivered", and the inbox says so until a receipt says more.
 - No real adapter: `SendingCapabilities` and `findSendByKey` are modelled by the fake only; each real provider must verify them (see the adapter-contract checklist).
 - Retry latency includes up to one maintenance interval; the in-process development queue has no worker, so a Redis-less development run sends immediately but never retries or recovers (there is no maintenance loop there).
 - `UNKNOWN` needs an operator; there is no UI or notification beyond the alert.
@@ -225,7 +225,7 @@ Freshness: every outcome the worker records publishes a content-free `conversati
 
 ### Known gaps (9.3B)
 
-- Provider acceptance is shown, delivery is not: there are no delivery receipts or bounce handling yet, so a bounced email still shows "accepted".
+- Provider acceptance is shown; since Phase A a stored delivery receipt adds "delivered" or "bounced" next to it. With no receipts (every real provider today) a bounced email still shows "accepted".
 - `UNKNOWN` is displayed with a warning. Since 9.4 admins have an operational view and an evidence-based re-check, and an operator can attest "not sent"; there is still no resend and no way to mark an unknown email sent (see below).
 - Plain text only; no attachments, CC or BCC; the subject is `Re: <conversation subject>` and cannot be edited.
 - Without a running worker an email stays "queued" (truthfully); the background health endpoint and alerts report the stalled worker.
@@ -267,16 +267,21 @@ Guarantees: both paths refuse while the last attempt's claim is younger than `re
 
 Remaining limitations (stated, not hidden): with a real provider that cannot be asked (no trusted lookup: `lookupByKey` false or its consistency, retention or late-acceptance bound undeclared, the default until verified) an UNKNOWN send can only be closed by an operator attesting "not sent"; if it WAS delivered it stays UNKNOWN until delivery receipts exist, and the inbox keeps showing "outcome unknown". A "not found" answer is only as authoritative as the adapter's declaration. The operator attestation is accountable but not verified by the system. A platform-wide operations view and a web UI for operator attestation need a platform-operator authorization model that does not exist; they are deliberately not faked with organization roles.
 
-### Delivery receipts and bounces: the contract (not implemented)
+### Delivery receipts and bounces (Phase A)
 
-`src/server/email/delivery-events.ts` fixes the rules as pure, tested functions; there is no webhook, no persistence and no state change yet, and inbound `delivery` notifications are still acknowledged and ignored.
+`src/server/email/delivery-events.ts` holds the rules as pure, tested functions and the ONE canonical receipt type; `delivery-receipts.ts`
+and `repositories/email-delivery.ts` persist and apply them. The inbound webhook route handles `delivery` notifications with the same signature, freshness, size and replay rules as inbound mail.
 
-- **Two facts, never merged.** `outbound_emails.status = SENT` is provider ACCEPTANCE. A delivery OUTCOME comes only from receipts: `none < accepted < delivered < negative`. Only `delivered` (or a complaint, which proves it) is delivery evidence, and only as authoritative as the provider's own definition. The fake provider verifies nothing about delivery.
-- **Receipt shape** (strict, normalized by an adapter after verifying the provider's webhook): `eventId` (namespaced, stable across retries; the idempotency/replay key), `providerMessageId`, optional `sendId`, `type` (accepted, delivered, bounced = permanent only, rejected, complained), `occurredAt`, a coded `code`. There is no organization field, no recipient, no raw provider text; temporary deferrals are not events.
-- **Duplicates and ordering.** The fold is idempotent, commutative and monotone (proved for every ordering of every combination): a duplicate changes nothing, a late event cannot weaken newer evidence, and arrival time and the provider's timestamp are deliberately not used to order. A bounce that arrives AFTER a delivery receipt wins (asynchronous bounces are real) and a late "delivered" cannot undo a bounce; `bounced` beats `rejected` by a fixed rule, not by who arrived first.
-- **Replay.** The event id must be recorded in a unique ledger BEFORE applying, in the same transaction as the outcome update (the same pattern as the inbound replay ledger).
-- **Tenant-safe correlation.** A receipt is matched by `providerMessageId` (which must be unique in the store) and, if echoed, our send id must agree; exactly one send must match. Zero, several or a mismatch quarantines the event (counted, never applied). The organization used is the matched send's, never a payload's.
-- **Minimum schema when it is built (deferred, not essential now):** `outbound_emails.deliveryOutcome` (enum), `deliveryOutcomeAt`, `complainedAt`, a unique partial index on `providerMessageId`, and an `outbound_email_events` ledger (`eventId` unique, send id, type, received time). The existing status enum is left alone on purpose: SENT keeps meaning "accepted".
+- **Two facts, never merged.** `outbound_emails.status = SENT` is provider ACCEPTANCE and is never changed by a receipt (`status`, `attempts`, `retries`, the lease and `providerMessageId` are not written). The delivery OUTCOME lives in its own columns (`deliveryLevel`, `deliveryNegative`, `complained`, `deliveryUpdatedAt`): `none < accepted < delivered < negative`. Only `delivered` (or a complaint, which proves it) is delivery evidence, and only as authoritative as the provider's own definition. The fake provider verifies nothing about delivery.
+- **Receipt shape** (strict, normalized by an adapter after verifying the provider's webhook): `eventId` (namespaced, stable across retries), `providerMessageId`, optional `sendId`, `type` (accepted, delivered, bounced = permanent only, rejected, complained), `occurredAt`, a coded `code`. There is no organization field, no recipient, no raw provider text; temporary deferrals are not events. The fake's older `failed` event maps to `rejected`.
+- **Every receipt is kept.** Each verified, correlated receipt is a row in `email_delivery_events` (unique `eventId`, composite foreign key to the send and its organization, `changedOutcome`), even when it did not change the outcome (a late "delivered" after a bounce, a second "delivered").
+- **Duplicates and ordering.** The fold is idempotent, commutative and monotone: a duplicate changes nothing, a late event cannot weaken newer evidence, and arrival time and the provider's timestamp are deliberately not used to order. A bounce that arrives AFTER a delivery receipt wins and a late "delivered" cannot undo it; `bounced` beats `rejected` by a fixed rule. Receipts for one send are applied one at a time (advisory lock keyed by the send id, separate from the send state machine), so concurrent receipts cannot lose an update.
+- **Idempotency.** The unique `eventId` is what makes storage idempotent, even after the replay ledger (`email_webhook_events`, 30 days) was purged; the ledger only saves work. The ledger entry is written after the receipt was stored: a crash in between is harmless because the retry finds the stored `eventId`.
+- **Tenant-safe correlation.** A receipt is matched by `providerMessageId` and, if echoed, our send id must agree; exactly one send must match. The organization used is the matched send's, never a payload's, and the database refuses an event row whose organization is not the send's.
+  - Several matches, a disagreeing `sendId`, or a malformed receipt: quarantined (counted, never applied) and acknowledged with 200, recorded in the ledger as ignored (`receipt_ambiguous`, `receipt_mismatch`, `receipt_invalid`).
+  - No match: answered **503** and NOT recorded, because the receipt can outrun the commit that stores the provider message id (or the recovery of an ambiguous send that learns it later), so the provider's retry can still succeed. A receipt that never matches is retried until the provider gives up (bounded by its retry horizon) and is counted in `email_delivery_receipt_total{result="unmatched"}`.
+- **Staff view.** `MessageDeliveryDto.receipt` (`delivered`, `bounced` or `rejected`, `complained`, `at`) is set only on an accepted send and only when a receipt says more than acceptance; the state stays `accepted`. A changed outcome publishes the usual `conversation.updated` hint.
+- **Not done (later phases):** a suppression list (a bounce does not yet stop later sends to that address), parsing of bounce emails that arrive as inbound mail, an index that enforces a unique `providerMessageId`, retention of `email_delivery_events`, and any real provider's receipt mapping.
 
 ## Critical safety fixes (Phase 9.6)
 

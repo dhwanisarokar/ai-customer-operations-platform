@@ -8,7 +8,7 @@
  *   queued    recorded, nobody has picked it up yet
  *   sending   a worker is delivering it right now
  *   accepted  the mail PROVIDER accepted it. This is NOT proof of delivery: the provider may still bounce it or the
- *             recipient's server may refuse it, and this phase has no delivery receipts
+ *             recipient's server may refuse it. What the provider's delivery receipts later say is `receipt`, kept apart
  *   retrying  a temporary problem; a retry is scheduled (the time is shown)
  *   failed    it will not be sent (a definite refusal, retries used up, or a pre-send check failed)
  *   unknown   the provider MAY have accepted it but nobody can tell (a lost response or a crashed worker, with no safe
@@ -36,6 +36,20 @@ export type MessageDeliveryDto = {
   failedAt: Date | null;
   /** `failed` only. */
   failure: DeliveryFailure | null;
+  /**
+   * `accepted` only, and only once the provider's receipts SAY something beyond acceptance: it was delivered (to the
+   * recipient's mail server, never "read"), or it bounced / was rejected after acceptance (the customer did not get it).
+   * The state itself never changes: acceptance and delivery are different facts.
+   */
+  receipt: DeliveryReceiptDto | null;
+};
+
+export type DeliveryReceiptDto = {
+  outcome: "delivered" | "bounced" | "rejected";
+  /** The recipient reported it as spam. */
+  complained: boolean;
+  /** When the platform last learned something new about it. */
+  at: Date | null;
 };
 
 type Row = {
@@ -44,6 +58,11 @@ type Row = {
   sentAt: Date | null;
   failedAt: Date | null;
   finalReason: string | null;
+  // The folded receipts (Phase A); optional so a caller that does not select them simply shows no receipt.
+  deliveryLevel?: "NONE" | "ACCEPTED" | "DELIVERED" | "NEGATIVE";
+  deliveryNegative?: "BOUNCED" | "REJECTED" | null;
+  complained?: boolean;
+  deliveryUpdatedAt?: Date | null;
 };
 
 const STATE: Record<Row["status"], DeliveryState> = {
@@ -71,6 +90,20 @@ function failureOf(reason: string | null): DeliveryFailure {
   }
 }
 
+function receiptOf(row: Row): DeliveryReceiptDto | null {
+  const at = row.deliveryUpdatedAt ?? null;
+  const complained = row.complained ?? false;
+  if (row.deliveryLevel === "NEGATIVE") {
+    return {
+      outcome: row.deliveryNegative === "REJECTED" ? "rejected" : "bounced",
+      complained,
+      at,
+    };
+  }
+  if (row.deliveryLevel === "DELIVERED") return { outcome: "delivered", complained, at };
+  return null;
+}
+
 export function toDeliveryDto(row: Row): MessageDeliveryDto {
   const state = STATE[row.status];
   return {
@@ -79,6 +112,7 @@ export function toDeliveryDto(row: Row): MessageDeliveryDto {
     acceptedAt: state === "accepted" ? row.sentAt : null,
     failedAt: state === "failed" ? row.failedAt : null,
     failure: state === "failed" ? failureOf(row.finalReason) : null,
+    receipt: state === "accepted" ? receiptOf(row) : null,
   };
 }
 

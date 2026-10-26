@@ -36,6 +36,10 @@ const select = {
   failedAt: true,
   lastErrorCode: true,
   finalReason: true,
+  deliveryLevel: true,
+  deliveryNegative: true,
+  complained: true,
+  deliveryUpdatedAt: true,
 } as const;
 
 export type OutboundEmailRow = NonNullable<Awaited<ReturnType<typeof findOne>>>;
@@ -450,6 +454,10 @@ export const outboundEmailRepository = {
         sentAt: true,
         failedAt: true,
         finalReason: true,
+        deliveryLevel: true,
+        deliveryNegative: true,
+        complained: true,
+        deliveryUpdatedAt: true,
       },
     });
   },

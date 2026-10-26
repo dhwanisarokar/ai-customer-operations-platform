@@ -1,14 +1,13 @@
 import { z } from "zod";
 
 /**
- * THE PROVIDER-NEUTRAL CONTRACT FOR DELIVERY RECEIPTS AND BOUNCES (designed in Phase 9.4; NOT wired to anything yet).
+ * THE PROVIDER-NEUTRAL CONTRACT FOR DELIVERY RECEIPTS AND BOUNCES (Phase 9.4 design, persisted since Phase A).
  *
- * No provider webhook, no persistence and no state change exist for these events today (inbound `delivery`
- * notifications are acknowledged and ignored). This file fixes the RULES a future implementation must follow, as pure,
- * tested functions, so that the first real adapter cannot get ordering, duplicates or correlation wrong.
- *
- * Two facts are kept apart, always:
- *   - `outbound_emails.status = SENT` means the PROVIDER ACCEPTED the email. It is not delivery.
+ * `DeliveryReceipt` is the ONE canonical shape: an adapter normalizes whatever its provider sends into it
+ * (`VerifiedWebhook.event` in provider.ts), the webhook correlates it with a send and stores it
+ * (`delivery-receipts.ts`), and the RULES below, as pure tested functions, decide what it means: ordering, duplicates,
+ * correlation. The outcome never touches `outbound_emails.status`:
+ *   - `status = SENT` means the PROVIDER ACCEPTED the email. It is not delivery.
  *   - a delivery OUTCOME is what later receipts say happened. Only a `delivered` receipt is delivery evidence, and only
  *     as authoritative as that provider's own definition (usually "the recipient's mail server accepted it"; it still
  *     says nothing about the inbox, the spam folder or a human reading it). The fake provider verifies none of this.

@@ -686,7 +686,7 @@ describeDb("inbound email: routing, matching, threading, safety", () => {
       expect(res.status).toBe(413);
     });
 
-    it("acknowledges delivery receipts without acting (outbound is a later stage)", async () => {
+    it("a delivery receipt for a send we do not know is not applied and is retried (see email-delivery-receipts.test.ts)", async () => {
       const { headers, rawBody } = provider.signedWebhook({
         type: "delivery",
         id: "evt-1",
@@ -695,9 +695,10 @@ describeDb("inbound email: routing, matching, threading, safety", () => {
         code: "mailbox_full",
       });
       expect(await handleInboundWebhook({ headers, rawBody })).toMatchObject({
-        status: 200,
-        body: { status: "ignored" },
+        status: 503,
+        body: { status: "unmatched" },
       });
+      expect(await (await db()).emailDeliveryEvent.count()).toBe(0);
     });
 
     it("asks the provider to retry when the message cannot be fetched yet, and records nothing", async () => {
