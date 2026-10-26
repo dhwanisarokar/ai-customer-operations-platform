@@ -22,6 +22,8 @@ export type DeliveryFailure =
   | "retries_exhausted"
   | "sender_unavailable"
   | "message_missing"
+  // The recipient bounced or complained earlier (Phase B): nothing was sent.
+  | "recipient_suppressed"
   // Resolved from UNKNOWN: the provider's own lookup has no record of it / an operator attested it was not sent.
   // Either way it was NOT sent and nobody should assume otherwise; neither means "the provider refused it".
   | "provider_no_record"
@@ -79,6 +81,7 @@ function failureOf(reason: string | null): DeliveryFailure {
     case "retries_exhausted":
     case "sender_unavailable":
     case "message_missing":
+    case "recipient_suppressed":
       return reason;
     case "provider_has_no_record":
       return "provider_no_record";

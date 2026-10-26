@@ -1,4 +1,6 @@
 import { getDb, transaction } from "@/db/client";
+import { normalizeEmailAddress } from "@/server/email/address";
+import { emailSuppressionRepository } from "@/server/repositories/email-suppression";
 import type {
   EmailDeliveryLevel,
   EmailDeliveryNegative,
@@ -55,7 +57,9 @@ const NEGATIVE_TO_DB: Record<"bounced" | "rejected", EmailDeliveryNegative> = {
 };
 
 export type AppliedReceipt =
-  { status: "applied"; changed: boolean } | { status: "duplicate" } | { status: "send_missing" };
+  | { status: "applied"; changed: boolean; suppressed: boolean }
+  | { status: "duplicate" }
+  | { status: "send_missing" };
 
 export const emailDeliveryRepository = {
   /** At most two matches are read: more than one is enough to know the correlation is ambiguous. */
@@ -94,7 +98,12 @@ export const emailDeliveryRepository = {
 
       const current = await tx.outboundEmail.findFirst({
         where: { id: send.id, organizationId: send.organizationId },
-        select: { deliveryLevel: true, deliveryNegative: true, complained: true },
+        select: {
+          deliveryLevel: true,
+          deliveryNegative: true,
+          complained: true,
+          toAddress: true,
+        },
       });
       if (!current) return { status: "send_missing" };
 
@@ -128,7 +137,27 @@ export const emailDeliveryRepository = {
           },
         });
       }
-      return { status: "applied", changed };
+      // Phase B: only a PERMANENT bounce or a spam complaint suppresses the recipient (never a delivery, an acceptance, a
+      // provider rejection or anything transient: those are not evidence about the mailbox). The address is the one the
+      // matched send went to, in the send's own organization, and the entry is created in THIS transaction, so a receipt
+      // that is stored always has its suppression and a rolled-back one leaves none. A duplicate never reaches this line.
+      let suppressed = false;
+      const reason =
+        receipt.type === "bounced" ? "BOUNCE" : receipt.type === "complained" ? "COMPLAINT" : null;
+      const address = reason ? normalizeEmailAddress(current.toAddress) : null;
+      if (reason && address) {
+        suppressed = await emailSuppressionRepository.suppressFromReceipt(
+          {
+            organizationId: send.organizationId,
+            address,
+            reason,
+            outboundEmailId: send.id,
+            eventId: receipt.eventId,
+          },
+          tx,
+        );
+      }
+      return { status: "applied", changed, suppressed };
     });
   },
 };

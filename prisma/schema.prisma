@@ -69,6 +69,8 @@ model Organization {
   outboundEmails      OutboundEmail[]
   outboundEmailAudits OutboundEmailAudit[]
   emailDeliveryEvents EmailDeliveryEvent[]
+  emailSuppressions   EmailSuppression[]
+  emailSuppressionAudits EmailSuppressionAudit[]
 
   @@map("organizations")
 }
@@ -1131,4 +1133,56 @@ model EmailDeliveryEvent {
   @@index([outboundEmailId, receivedAt])
   @@index([organizationId, receivedAt])
   @@map("email_delivery_events")
+}
+
+// ---- Outbound email: suppression (Phase B) -------------------------------------------------------------------------
+
+enum EmailSuppressionReason {
+  // A permanent bounce receipt: the address does not accept mail.
+  BOUNCE
+  // A spam complaint receipt: the recipient does not want mail from us.
+  COMPLAINT
+}
+
+// An address one organization must not email. Only ACTIVE entries live here: lifting one deletes the row and writes an audit
+// row (history is the audit table). The address is the normalized (lowercase) recipient of the send the receipt was about, never
+// something a payload says. Unique per organization, so the same address in two organizations is two independent entries.
+// `outboundEmailId` and `eventId` only point at the evidence; there is deliberately NO foreign key to the send, so deleting a
+// conversation (which cascades to its sends) can never silently make a bounced address mailable again.
+model EmailSuppression {
+  id              String                 @id @default(uuid()) @db.Uuid
+  organizationId  String                 @db.Uuid
+  address         String
+  reason          EmailSuppressionReason
+  outboundEmailId String?                @db.Uuid
+  eventId         String?
+  createdAt       DateTime               @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, address])
+  @@map("email_suppressions")
+}
+
+// Append-only (the repository only inserts): who or what changed a suppression, when and why. `suppressed` is automatic (a
+// receipt, identified by its event id); `lifted` is an organization administrator, with the reason they gave.
+model EmailSuppressionAudit {
+  id             String                 @id @default(uuid()) @db.Uuid
+  organizationId String                 @db.Uuid
+  address        String
+  // suppressed | lifted
+  action         String
+  reason         EmailSuppressionReason
+  // suppressed: the receipt's event id.
+  eventId        String?
+  // lifted: the administrator and their reason.
+  actorUserId    String?                @db.Uuid
+  note           String?
+  createdAt      DateTime               @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, createdAt])
+  @@index([organizationId, address, createdAt])
+  @@map("email_suppression_audits")
 }

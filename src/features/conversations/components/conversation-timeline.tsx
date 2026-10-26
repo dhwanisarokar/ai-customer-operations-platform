@@ -192,6 +192,8 @@ const FAILURE_TEXT: Record<NonNullable<EmailDeliveryJson["failure"]>, string> = 
   retries_exhausted: "It could not be sent after several attempts.",
   sender_unavailable: "Email sending was switched off or changed before it could be sent.",
   message_missing: "The message could not be found.",
+  recipient_suppressed:
+    "This address bounced or reported earlier mail as spam, so nothing was sent to it.",
   provider_no_record: "The mail provider has no record of it, so it was not sent.",
   operator_confirmed_not_sent: "An operator confirmed it was not sent.",
 };

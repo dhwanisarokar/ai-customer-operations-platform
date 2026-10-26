@@ -18,3 +18,15 @@ export const emailAddressInputSchema = z
 export type EmailAddressInput = z.output<typeof emailAddressInputSchema>;
 
 export const emailEnabledSchema = z.object({ enabled: z.boolean() }).strict();
+
+/** Why an administrator lifts a suppression. Strict; the reason is required and kept in the audit trail. */
+export const liftSuppressionSchema = z
+  .object({
+    reason: z
+      .string()
+      .trim()
+      .min(10, "Explain why this address may be emailed again (at least 10 characters)")
+      .max(500),
+  })
+  .strict();
+export type LiftSuppressionInput = z.output<typeof liftSuppressionSchema>;

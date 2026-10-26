@@ -63,6 +63,7 @@ export async function processDeliveryReceipt(input: DeliveryReceipt): Promise<Re
     return { status: "duplicate" };
   }
 
+  if (applied.suppressed) metrics.increment("email_suppression_total", { action: "created" });
   metrics.increment("email_delivery_receipt_total", {
     result: applied.changed ? "applied" : "applied_no_change",
     type: receipt.type,

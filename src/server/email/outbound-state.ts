@@ -78,7 +78,11 @@ export function sanitizeErrorCode(code: unknown): string {
 
 /** Why a FAILED send is final. The last two are decided before the provider is ever called. */
 export type FailureReason =
-  "permanent" | "retries_exhausted" | "sender_unavailable" | "message_missing";
+  | "permanent"
+  | "retries_exhausted"
+  | "sender_unavailable"
+  | "message_missing"
+  | "recipient_suppressed";
 
 export type Decision =
   | { to: "SENT"; providerMessageId: string }

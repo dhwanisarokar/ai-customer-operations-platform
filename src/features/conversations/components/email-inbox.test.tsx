@@ -213,6 +213,7 @@ describe("ConversationTimeline: email delivery state", () => {
     ["retries_exhausted", /several attempts/i],
     ["sender_unavailable", /switched off or changed/i],
     ["message_missing", /could not be found/i],
+    ["recipient_suppressed", /bounced or reported earlier mail as spam/i],
   ] as const)("failed (%s) is a clear failure with the reason, as an alert", (failure, reason) => {
     render1(delivery({ state: "failed", failedAt: "2026-01-01T10:00:05.000Z", failure }));
     expect(line()).toHaveTextContent(/email not sent/i);

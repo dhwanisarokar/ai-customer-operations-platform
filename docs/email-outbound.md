@@ -162,7 +162,7 @@ repository function by hand was withdrawn: that function had no authorization, n
 
 ## Known gaps and production risks
 
-- Delivery receipts are stored and shown (Phase A), but only the fake provider emits them; there is no suppression list and no bounce-email parsing yet. `SENT` still means "the provider accepted it", not "delivered", and the inbox says so until a receipt says more.
+- Delivery receipts are stored and shown (Phase A), but only the fake provider emits them; a bounce or complaint receipt suppresses the address (see Suppression, Phase B), but there is no bounce-email parsing yet. `SENT` still means "the provider accepted it", not "delivered", and the inbox says so until a receipt says more.
 - No real adapter: `SendingCapabilities` and `findSendByKey` are modelled by the fake only; each real provider must verify them (see the adapter-contract checklist).
 - Retry latency includes up to one maintenance interval; the in-process development queue has no worker, so a Redis-less development run sends immediately but never retries or recovers (there is no maintenance loop there).
 - `UNKNOWN` needs an operator; there is no UI or notification beyond the alert.
@@ -281,7 +281,22 @@ and `repositories/email-delivery.ts` persist and apply them. The inbound webhook
   - Several matches, a disagreeing `sendId`, or a malformed receipt: quarantined (counted, never applied) and acknowledged with 200, recorded in the ledger as ignored (`receipt_ambiguous`, `receipt_mismatch`, `receipt_invalid`).
   - No match: answered **503** and NOT recorded, because the receipt can outrun the commit that stores the provider message id (or the recovery of an ambiguous send that learns it later), so the provider's retry can still succeed. A receipt that never matches is retried until the provider gives up (bounded by its retry horizon) and is counted in `email_delivery_receipt_total{result="unmatched"}`.
 - **Staff view.** `MessageDeliveryDto.receipt` (`delivered`, `bounced` or `rejected`, `complained`, `at`) is set only on an accepted send and only when a receipt says more than acceptance; the state stays `accepted`. A changed outcome publishes the usual `conversation.updated` hint.
-- **Not done (later phases):** a suppression list (a bounce does not yet stop later sends to that address), parsing of bounce emails that arrive as inbound mail, an index that enforces a unique `providerMessageId`, retention of `email_delivery_events`, and any real provider's receipt mapping.
+- **Not done (later phases):** parsing of bounce emails that arrive as inbound mail, an index that enforces a unique `providerMessageId`, retention of `email_delivery_events`, and any real provider's receipt mapping.
+
+### Suppression (Phase B)
+
+An organization cannot email an address that permanently bounced or complained about earlier mail from it.
+
+- **What suppresses.** Only a stored `bounced` (permanent) or `complained` receipt (`delivery-receipts.ts`, `repositories/email-delivery.ts`). `accepted`, `delivered` and `rejected` receipts never do, and neither does a failure at send time (a retryable error, a refusal): none of them is evidence about the mailbox. The address is the recipient of the send the receipt matched (the send's own, already normalized), never something a payload says.
+- **Where it lives.** `email_suppressions`: one active entry per `(organizationId, address)` (unique; the address is lowercase, enforced by a CHECK), with the reason (`BOUNCE` or `COMPLAINT`) and the ids of the send and receipt that caused it. The same address in two organizations is two independent entries. `email_suppression_audits` is append-only (`suppressed`, `lifted`). There is no foreign key from a suppression to its send, on purpose: deleting a conversation must not make a bounced address mailable again.
+- **Created in the receipt's transaction**, under the same per-send lock, with `ON CONFLICT DO NOTHING`: exactly one of any number of racing or repeated receipts creates the entry and its audit row. An existing entry keeps its first reason; a later complaint on a bounced address changes nothing. A duplicate receipt never reaches this code (the unique event id stops it first).
+- **Enforced twice.**
+  1. `createOutboundReply` refuses a suppressed recipient with a 409 (`SUPPRESSED_MESSAGE`: no address, no reason, no other organization) BEFORE any message or send is written. A repeat of an earlier request is answered first, so idempotency is unchanged.
+  2. `attemptDelivery` checks again, as late as possible: after the claim and the lease check, before the provider call is timed. A send that is suppressed then becomes `FAILED` with `finalReason = recipient_suppressed` (a definite decision made before any request existed, so no retry, no ambiguity, and the retry budget is untouched). This covers sends queued before the bounce and retries scheduled before it. If the database cannot answer, nothing is sent (fail closed: the claim's lease expires and recovery resolves it like any claim that made no call).
+- **What it never does.** It never touches a send in `UNKNOWN` or one whose recovery is only asking the provider (recovery never calls `sendEmail`; only `attemptDelivery` does), never resends, and never changes a send that already finished.
+- **Residual race (stated, not hidden).** A suppression that commits after the worker's check but before its provider request is not seen by that attempt; the window is the time between one database read and one function call. Closing it completely would need a lock held across the provider call, which would make every send wait on every receipt. The first boundary plus the check at the last moment keep it to that window, and the next send is stopped.
+- **Lifting.** `GET /api/email-suppressions` and `POST /api/email-suppressions/{id}/lift` (body `{ reason }`, 10 to 500 characters) need `manage_email` (ADMIN and OWNER), the existing permission of the email channel, for the caller's own organization only: another organization's id is a 404. The entry is deleted and an audit row (address, original reason, who, when, why) is written in one transaction; two administrators lifting at once produce one audit row. Lifting affects NEW replies only. A later bounce or complaint suppresses the address again.
+- **Not done:** a suppression UI (the API exists), manual suppression by staff, bulk import, expiry of complaint entries, suppression of `rejected` receipts, and handling of bounce emails that arrive as inbound mail.
 
 ## Critical safety fixes (Phase 9.6)
 

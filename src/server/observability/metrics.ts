@@ -30,6 +30,7 @@ export type MetricName =
   | "domain_event_outbox_total"
   | "email_held_expired_total"
   | "email_delivery_receipt_total"
+  | "email_suppression_total"
   | "email_outbound_total"
   | "email_outbound_rejected_total"
   | "email_provider_rejected_total"

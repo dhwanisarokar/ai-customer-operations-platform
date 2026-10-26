@@ -228,7 +228,7 @@ client generates once per logical reply and reuses on retry). Recipient, sender,
 rejected if sent (400). Returns `{ message, delivery, duplicate }`: **201** for a new reply (stored atomically with its outbound send, queued, NOT sent from the
 request), **200** with `duplicate: true` for a repeat (nothing new created or queued). 404 for a conversation outside the caller's organization; 409 when the
 conversation is not an email conversation, the customer has no address or is archived, email is not set up/enabled/verified, the conversation is resolved, or the key
-was already used for different content / by another user / by a non-email message. **429** (`rate_limited`, with `Retry-After`; a generic message that names no tenant, recipient or limit) when an outbound limit is reached: per organization (minute, day), per account (minute) or per recipient (hour); see [email-operations](email-operations.md#outbound-abuse-limits-and-provider-assessment-phase-96). See [email-outbound](email-outbound.md#inbox-integration-phase-93b).
+was already used for different content / by another user / by a non-email message. **409** also when the customer's address is on the organization's suppression list (it bounced or complained; the message names neither the address nor the reason; see [email-outbound](email-outbound.md#suppression-phase-b)). **429** (`rate_limited`, with `Retry-After`; a generic message that names no tenant, recipient or limit) when an outbound limit is reached: per organization (minute, day), per account (minute) or per recipient (hour); see [email-operations](email-operations.md#outbound-abuse-limits-and-provider-assessment-phase-96). See [email-outbound](email-outbound.md#inbox-integration-phase-93b).
 
 ### `POST /api/conversations/:conversationId/messages` (send_messages: any member)
 
@@ -392,12 +392,14 @@ Customer endpoints (`/api/portal/{org}/...`, Clerk session + verified customer l
 
 Permission `manage_email` (ADMIN, OWNER); the organization is always the caller's. Bodies are strict.
 
-| Endpoint                          | Notes                                                                                                                                                                           |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /api/email-settings`         | `{ settings }`: `available`, `platformDomain`, `enabled`, `status`, `statusDetail`, `localPart`, `supportAddress`, `fromName`, `suggestedLocalPart`. Never creates a row.       |
-| `PUT /api/email-settings`         | `{ localPart, fromName }`. 400 invalid or reserved name or unsafe sender name; 409 platform email unavailable or address taken. A new address resets verification and disables. |
-| `POST /api/email-settings/verify` | Asks the provider to confirm the address: `ACTIVE`, or `FAILED` with a short code. 404 with no address; 409 unavailable.                                                        |
-| `PUT /api/email-settings/enabled` | `{ enabled }`. Enabling needs `ACTIVE` (409 otherwise).                                                                                                                         |
+| Endpoint                                 | Notes                                                                                                                                                                             |
+| ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/email-settings`                | `{ settings }`: `available`, `platformDomain`, `enabled`, `status`, `statusDetail`, `localPart`, `supportAddress`, `fromName`, `suggestedLocalPart`. Never creates a row.         |
+| `PUT /api/email-settings`                | `{ localPart, fromName }`. 400 invalid or reserved name or unsafe sender name; 409 platform email unavailable or address taken. A new address resets verification and disables.   |
+| `POST /api/email-settings/verify`        | Asks the provider to confirm the address: `ACTIVE`, or `FAILED` with a short code. 404 with no address; 409 unavailable.                                                          |
+| `GET /api/email-suppressions`            | `{ suppressions: [{ id, address, reason: BOUNCE or COMPLAINT, createdAt }] }` of the caller's organization (`manage_email`). 403 otherwise.                                       |
+| `POST /api/email-suppressions/{id}/lift` | `{ reason }` (10-500 characters, required, audited). `{ lifted: true }`. 404 for an unknown id, another organization's id or an entry already lifted; 403 without `manage_email`. |
+| `PUT /api/email-settings/enabled`        | `{ enabled }`. Enabling needs `ACTIVE` (409 otherwise).                                                                                                                           |
 
 Conversations may now have channel `EMAIL`. See [email](email.md).
 

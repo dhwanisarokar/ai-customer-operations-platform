@@ -205,7 +205,7 @@ reply is ever queued for them. Staff can still draft with AI and review it.
 
 - Staff replies on an email conversation are sent by email through the durable outbound foundation (9.3A) from the inbox composer (9.3B, `POST .../email-reply`), with the fake provider only: no real provider can be configured yet, so nothing reaches a real customer. See [email-outbound](email-outbound.md).
   Email cannot reach a real customer in this stage because no real provider can be configured.
-- Delivery receipts (`delivery` notifications) are stored and shown (see [email-outbound](email-outbound.md)), but only the fake provider emits them; there is no suppression list.
+- Delivery receipts (`delivery` notifications) are stored and shown (see [email-outbound](email-outbound.md)), but only the fake provider emits them. A permanent bounce or a complaint suppresses the recipient for that organization (see [email-outbound](email-outbound.md)).
 - No real adapter: `fetchInboundEmail` is exercised against the fake provider and the shared contract suite
   only. A real adapter must report the SPF result and every DKIM signature WITH the domains they passed for (the platform decides alignment) and its envelope recipient
   as `deliveredTo`.

@@ -18,6 +18,7 @@ import {
   conversationMessagesRepository,
   type MessageRecord,
 } from "@/server/repositories/conversation-messages";
+import { emailSuppressionRepository } from "@/server/repositories/email-suppression";
 import { emailSettingsRepository } from "@/server/repositories/email-settings";
 import {
   outboundEmailRepository,
@@ -200,6 +201,10 @@ export async function recordOutboundEmail(
   return { sendId };
 }
 
+/** Shown to staff when a reply is refused: no address, no reason (bounce or complaint), nothing about other organizations. */
+export const SUPPRESSED_MESSAGE =
+  "This customer's email address is on the suppression list, so email cannot be sent to it. An organization administrator can review it.";
+
 export type OutboundReplyResult = {
   messageId: string;
   sendId: string;
@@ -284,6 +289,16 @@ export async function createOutboundReply(
       const recipient = target?.customer.email
         ? normalizeEmailAddress(target.customer.email)
         : null;
+      // A suppressed address is refused BEFORE anything is written (no message, no send). A repeat of an earlier request
+      // was already answered above, so idempotency is unaffected. A suppression that appears after this check is caught
+      // by the worker, immediately before the provider call (`attemptDelivery`).
+      if (
+        recipient &&
+        (await emailSuppressionRepository.isSuppressed(organizationId, recipient, tx))
+      ) {
+        metrics.increment("email_suppression_total", { action: "blocked_reply" });
+        throw new ConflictError(SUPPRESSED_MESSAGE);
+      }
       if (recipient) {
         await enforceOutboundLimits(tx, {
           organizationId,
@@ -611,6 +626,33 @@ async function attemptDelivery(
     metrics.increment("email_outbound_total", { result: "lease_extended" });
     leaseUntil = extended;
   }
+  // Suppression, as late as possible: after the lease is secured and before the call (a send queued before the address
+  // bounced, or one retried after it did, never reaches the provider). It is a definite, final decision made BEFORE any
+  // request exists, so it cannot create an ambiguous send, and it only ever runs for a send THIS attempt owns: a send in
+  // UNKNOWN, or one whose recovery is only asking the provider, never comes here. If the database cannot answer, nothing
+  // is sent (fail closed): the lease expires and recovery resolves the claim like any other attempt without a call.
+  let suppressed: boolean;
+  try {
+    suppressed = await emailSuppressionRepository.isSuppressed(row.organizationId, row.toAddress);
+  } catch {
+    metrics.increment("email_outbound_total", { result: "suppression_check_failed" });
+    log.warn(
+      { organizationId: row.organizationId, sendId: row.id, attempt },
+      "could not check the suppression list before a provider call: no call made",
+    );
+    return;
+  }
+  if (suppressed) {
+    metrics.increment("email_suppression_total", { action: "blocked_send" });
+    await applyDecision(
+      row,
+      attempt,
+      { to: "FAILED", code: "recipient_suppressed", reason: "recipient_suppressed" },
+      { now },
+    );
+    return;
+  }
+
   // The FINAL check: synchronous with the call below (nothing is awaited between them), against the lease this worker
   // holds. What remains is the unavoidable gap of a process frozen by the OS in between, covered only by the provider's
   // idempotency or its declared late-acceptance ceiling plus the lease margin (see docs/email-outbound.md).
