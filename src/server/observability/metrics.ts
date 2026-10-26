@@ -24,6 +24,7 @@ export type MetricName =
   | "email_webhook_rejected_total"
   | "email_fetch_unavailable_total"
   | "email_inbound_total"
+  | "email_inbound_automated_total"
   | "email_quota_exhausted_total"
   | "email_held_queue_saturated_total"
   // durable events

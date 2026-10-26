@@ -29,11 +29,11 @@ import {
   cleanDisplayName,
   cleanSubject,
   displayFirstName,
-  isSystemSender,
   rawSubject,
   validRfcId,
   validRfcIds,
 } from "./inbound-content";
+import { classifyInbound } from "./inbound-classification";
 import { getEmailPlatformDomain } from "./index";
 import { normalizedInboundEmailSchema, type NormalizedInboundEmail } from "./provider";
 import { evaluateSenderAuth } from "./sender-auth";
@@ -77,6 +77,7 @@ export type IgnoreReason =
   | "invalid_sender"
   | "loop"
   | "automated"
+  | "delivery_failure_notice"
   | "unknown_recipient"
   | "rate_limited_organization"
   | "rate_limited_sender"
@@ -117,7 +118,35 @@ export async function ingestInboundEmail(raw: NormalizedInboundEmail): Promise<I
   if (platformDomain && from.endsWith(`@${platformDomain}`)) {
     return [{ status: "ignored", reason: "loop" }];
   }
-  if (email.automated || isSystemSender(from)) return [{ status: "ignored", reason: "automated" }];
+  // Automated mail and delivery-failure notices never become conversations. A suspected bounce is dropped here and goes no
+  // further: it is NOT a delivery receipt (see `inbound-classification.ts`; receipts come only from authenticated provider
+  // notifications). Only sanitized facts are logged and counted: codes, never an address, subject or body.
+  const classification = classifyInbound({
+    from,
+    adapterAutomated: email.automated,
+    signals: email.signals,
+  });
+  if (classification.kind !== "ordinary") {
+    metrics.increment("email_inbound_automated_total", {
+      kind: classification.kind,
+      reason: classification.reasons[0],
+    });
+    log.info(
+      {
+        kind: classification.kind,
+        reasons: classification.reasons,
+        malformedSignals: classification.malformedSignals,
+      },
+      "automated inbound email dropped",
+    );
+    return [
+      {
+        status: "ignored",
+        reason:
+          classification.kind === "suspected_bounce" ? "delivery_failure_notice" : "automated",
+      },
+    ];
+  }
 
   const recipients = [
     ...new Set(email.deliveredTo.flatMap((address) => normalizeEmailAddress(address) ?? [])),

@@ -26,6 +26,31 @@ export const MAX_INBOUND_REFERENCES = 50;
 const address = z.string().min(3).max(MAX_ADDRESS_LENGTH);
 
 /**
+ * The automation-relevant facts of an inbound message, as RAW values the adapter extracted from headers and the envelope (see
+ * `inbound-classification.ts`, which interprets them). They are attacker-controlled text: bounded here, normalized there, and
+ * only ever used to make a message LESS likely to become a conversation. Every field is optional on purpose: an adapter that
+ * cannot supply one omits it, and "unknown" is never read as "human".
+ */
+export const inboundSignalsSchema = z
+  .object({
+    /** Every `Auto-Submitted` header value, as received (a header can repeat). */
+    autoSubmitted: z.array(z.string().max(200)).max(20).default([]),
+    /** Every `Precedence` header value, as received. */
+    precedence: z.array(z.string().max(200)).max(20).default([]),
+    /** `List-Id`, `List-Unsubscribe` or `List-Post` is present (mailing-list traffic). */
+    listHeaders: z.boolean().default(false),
+    /**
+     * The SMTP envelope sender (MAIL FROM) as the provider reports it: `""` (or `<>`) is the null reverse path of
+     * notifications and bounces; `null` means the provider does not say.
+     */
+    envelopeFrom: z.string().max(MAX_ADDRESS_LENGTH).nullable().default(null),
+    /** The `report-type` parameter of a `multipart/report` content type (`delivery-status` for a failure report), if any. */
+    reportType: z.string().max(100).nullable().default(null),
+  })
+  .strict();
+export type InboundSignals = z.output<typeof inboundSignalsSchema>;
+
+/**
  * An inbound email in the platform's own shape. Everything is bounded: a provider (or a hostile sender
  * behind it) cannot make the platform store unbounded text. Plain text only in v1: HTML is reduced to text
  * by the adapter and never rendered; attachments are metadata only and are never downloaded or served.
@@ -57,6 +82,8 @@ export const normalizedInboundEmailSchema = z.object({
   receivedAt: z.date(),
   /** Facts for loop and spam control (Auto-Submitted, Precedence, List-Id, bounce notices...), computed by the adapter. */
   automated: z.boolean(),
+  /** The raw facts behind `automated` (optional): lets the platform tell a failure notice from an auto-reply or a list post. */
+  signals: inboundSignalsSchema.optional(),
   /**
    * SPF and DKIM results WITH the domains they passed for (see `sender-auth.ts` for the full contract). The
    * adapter reports facts; the platform decides whether they authenticate the From address (alignment).

@@ -281,7 +281,7 @@ and `repositories/email-delivery.ts` persist and apply them. The inbound webhook
   - Several matches, a disagreeing `sendId`, or a malformed receipt: quarantined (counted, never applied) and acknowledged with 200, recorded in the ledger as ignored (`receipt_ambiguous`, `receipt_mismatch`, `receipt_invalid`).
   - No match: answered **503** and NOT recorded, because the receipt can outrun the commit that stores the provider message id (or the recovery of an ambiguous send that learns it later), so the provider's retry can still succeed. A receipt that never matches is retried until the provider gives up (bounded by its retry horizon) and is counted in `email_delivery_receipt_total{result="unmatched"}`.
 - **Staff view.** `MessageDeliveryDto.receipt` (`delivered`, `bounced` or `rejected`, `complained`, `at`) is set only on an accepted send and only when a receipt says more than acceptance; the state stays `accepted`. A changed outcome publishes the usual `conversation.updated` hint.
-- **Not done (later phases):** parsing of bounce emails that arrive as inbound mail, an index that enforces a unique `providerMessageId`, retention of `email_delivery_events`, and any real provider's receipt mapping.
+- **Not done (later phases):** using bounce EMAILS that arrive as inbound mail as evidence (Phase C drops them without effect; see below), an index that enforces a unique `providerMessageId`, retention of `email_delivery_events`, and any real provider's receipt mapping.
 
 ### Suppression (Phase B)
 
@@ -297,6 +297,16 @@ An organization cannot email an address that permanently bounced or complained a
 - **Residual race (stated, not hidden).** A suppression that commits after the worker's check but before its provider request is not seen by that attempt; the window is the time between one database read and one function call. Closing it completely would need a lock held across the provider call, which would make every send wait on every receipt. The first boundary plus the check at the last moment keep it to that window, and the next send is stopped.
 - **Lifting.** `GET /api/email-suppressions` and `POST /api/email-suppressions/{id}/lift` (body `{ reason }`, 10 to 500 characters) need `manage_email` (ADMIN and OWNER), the existing permission of the email channel, for the caller's own organization only: another organization's id is a 404. The entry is deleted and an audit row (address, original reason, who, when, why) is written in one transaction; two administrators lifting at once produce one audit row. Lifting affects NEW replies only. A later bounce or complaint suppresses the address again.
 - **Not done:** a suppression UI (the API exists), manual suppression by staff, bulk import, expiry of complaint entries, suppression of `rejected` receipts, and handling of bounce emails that arrive as inbound mail.
+
+### Inbound bounce hygiene (Phase C)
+
+Failure notices and other machine-generated mail that arrive at an organization's inbound address are dropped before anything is stored (`inbound-classification.ts`, called by `ingestInboundEmail`): no customer, conversation, message or held item. Suspected failure notices are ignored as `delivery_failure_notice`, other automated mail as `automated`; the ledger row, a sanitized log line and `email_inbound_automated_total{kind, reason}` record the code and nothing else.
+
+**A bounce email is never a delivery receipt.** The inbound contract carries plain text and header facts, not an authenticated bounce: a notice reaches us from an arbitrary mail server, its sender, headers and `Original-Message-ID` can all be written by anyone, and our send ids appear in the headers of every email we send. Believing one would let a third party mark a send bounced and suppress a customer's address. So nothing is correlated or applied from an inbound message, whatever it claims, including a perfect imitation that names our Message-ID and recipient and passes the sender check (tests prove the send, the delivery outcome and the suppression list are unchanged, in every tenant).
+
+**What can set a bounce:** only the provider's authenticated delivery notification (`VerifiedWebhook.kind === "delivery"`), already correlated, deduplicated, ordered and tenant-safe since Phase A and suppressing since Phase B.
+
+**What cannot be supported until a real provider is chosen:** turning raw bounce emails into receipts. It would need the adapter to authenticate the report (for example, verified DKIM/SPF of the reporting server aligned with the recipient's domain, plus our Message-ID and the failed recipient matching exactly one send), and the normalized inbound shape carries no DSN fields for that. A provider that exposes bounces through authenticated events makes it unnecessary.
 
 ## Critical safety fixes (Phase 9.6)
 

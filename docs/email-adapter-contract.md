@@ -63,11 +63,23 @@ real payload in hand: (a) the provider also exposes the domains (use them); (b) 
 the provider strips any sender-supplied copy; (c) the adapter verifies DKIM itself from the raw message. Until one of these
 is confirmed, do not map a bare verdict to `pass` with a guessed domain: report `none`.
 
-## 5. Automated mail and loops (`automated`)
+## 5. Automated mail and loops (`automated`, `signals`)
 
-True for any of: `Auto-Submitted` other than `no`, `Precedence: bulk|list|junk`, `X-Auto-Response-Suppress`, `List-Id` /
-`List-Unsubscribe`, a null `Return-Path` (bounces), delivery-status or auto-reply content types. The platform additionally
-drops mail from its own domain and from mailer-daemon/postmaster senders.
+`automated` is the adapter's own verdict and stays sticky: true for any of `Auto-Submitted` other than `no`, `Precedence: bulk|junk|auto_reply`, mailing-list
+traffic (`Precedence: list`, `List-Id`, `List-Unsubscribe`), `X-Auto-Response-Suppress`, a null `Return-Path`, delivery-status or auto-reply content types. The platform
+never turns an adapter-flagged message back into an ordinary one.
+
+Since Phase C the adapter should ALSO pass the raw facts behind the verdict as the optional `signals` object (`inboundSignalsSchema` in `provider.ts`), so the platform can
+tell a failure notice from an auto-reply or a list post and decide on its own: `autoSubmitted[]` and `precedence[]` (every occurrence of the header, as received),
+`listHeaders` (any `List-*` header present), `envelopeFrom` (the SMTP MAIL FROM: `""` or `<>` is the null reverse path; `null` = the provider does not say) and `reportType`
+(the `report-type` of a `multipart/report`; `delivery-status` is a failure report). Every field is optional and unknown is never read as human. The schema is strict: an
+unknown key makes the whole message malformed (nothing is stored). `inbound-classification.ts` normalizes the values (case, comments in parentheses, parameters after `;`; empty
+or garbled values are counted and ignored) and resolves repeated or conflicting headers conservatively (any machine `Auto-Submitted` value beats a `no`).
+
+The platform drops, acknowledged and never retried, mail from its own domain (`loop`), automated mail (`automated`) and suspected failure notices (`delivery_failure_notice`: a
+`delivery-status` report or a `mailer-daemon` / `postmaster` sender address, judged by ADDRESS and never by display name). **None of this is a delivery receipt.** A message that
+arrives over the public inbound address can be written by anyone, so it can never mark a send bounced or suppress an address. Delivery outcomes come only from the provider's
+authenticated delivery notifications (section 8).
 
 ## 6. Content and size
 

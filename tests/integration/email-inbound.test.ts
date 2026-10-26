@@ -758,7 +758,7 @@ describeDb("inbound email: routing, matching, threading, safety", () => {
 
     it.each([
       ["automated mail", { automated: true }, "automated"],
-      ["a bounce notice", { from: "mailer-daemon@customer.test" }, "automated"],
+      ["a bounce notice", { from: "mailer-daemon@customer.test" }, "delivery_failure_notice"],
       ["our own platform domain (a loop)", { from: `anything@${DOMAIN}` }, "loop"],
       ["an organization's own support address", { from: ADDRESS_B }, "loop"],
     ] as const)("ignores %s", async (_label, patch, reason) => {

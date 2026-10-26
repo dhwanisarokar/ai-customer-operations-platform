@@ -94,6 +94,7 @@ describe("evaluateAlerts", () => {
         droppedLastHour: [
           { reason: "loop", count: 500 },
           { reason: "automated", count: 500 },
+          { reason: "delivery_failure_notice", count: 500 },
           { reason: "unknown_recipient", count: 500 },
         ],
       }),

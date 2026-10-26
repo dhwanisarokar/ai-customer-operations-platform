@@ -148,8 +148,7 @@ organizations (at most 5); each receives its own isolated copy.
 
 ### Decisions, in order (per organization)
 
-1. Dropped before anything is stored: mail from the platform's own domain (loops), from `mailer-daemon` /
-   `postmaster`, or flagged `automated` by the adapter; invalid sender address; limits (see below).
+1. Dropped before anything is stored: mail from the platform's own domain (loops); automated mail (flagged by the adapter, or by the platform from the adapter's `signals`: `Auto-Submitted`, `Precedence: bulk|junk`, mailing lists, a null return path); suspected delivery-failure notices (`mailer-daemon` / `postmaster` senders, `delivery-status` reports), ignored as `delivery_failure_notice`; invalid sender address; limits (see below). A failure notice received as ordinary mail is never a delivery receipt (see [email-adapter-contract](email-adapter-contract.md#5-automated-mail-and-loops-automated-signals)).
 2. Already seen (`providerMessageId` stored or held) -> duplicate.
 3. Sender not authenticated (neither SPF nor DKIM passed FOR THE FROM DOMAIN; the adapter reports the passing domains and the platform decides alignment, see the contract in [email-operations.md](email-operations.md)) -> **held**
    (`UNAUTHENTICATED_SENDER`). A spoofed From never attaches to, or creates, a customer.
