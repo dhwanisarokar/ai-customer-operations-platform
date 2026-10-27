@@ -4,5 +4,5 @@
  * names exist. `fake` is an in-memory test double (never in production). A real adapter adds its name here, together with the
  * evidence process in docs/email-provider-readiness.md; `production-boundary.test.ts` fails until it does.
  */
-export const KNOWN_EMAIL_PROVIDERS = ["fake"] as const;
+export const KNOWN_EMAIL_PROVIDERS = ["fake", "resend"] as const;
 export type KnownEmailProvider = (typeof KNOWN_EMAIL_PROVIDERS)[number];

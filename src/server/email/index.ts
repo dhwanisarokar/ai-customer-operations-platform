@@ -2,6 +2,7 @@ import { getServerEnv } from "@/lib/env";
 import { createLogger } from "@/lib/logger";
 import { metrics } from "@/server/observability/metrics";
 import { FakeEmailProvider } from "./fake-provider";
+import { createResendProvider } from "./resend-provider";
 import { assessProvider } from "./provider-policy";
 import type { EmailProvider } from "./provider";
 
@@ -18,6 +19,13 @@ export function getEmailProvider(): EmailProvider | null {
   if (provider) return provider;
   const env = getServerEnv();
   if (env.EMAIL_PROVIDER === "fake") provider = new FakeEmailProvider();
+  if (env.EMAIL_PROVIDER === "resend") {
+    // Unusable credentials give NO provider (email unavailable, readiness degraded): never a fallback to the fake.
+    provider = createResendProvider(env) ?? undefined;
+    if (!provider) {
+      log.error("EMAIL_PROVIDER=resend but its credentials are not usable: email is unavailable");
+    }
+  }
   return provider ?? null;
 }
 

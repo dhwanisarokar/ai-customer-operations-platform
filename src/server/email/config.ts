@@ -1,6 +1,7 @@
 import { isValidEmailDomain } from "@/lib/email-domain";
 import { KNOWN_EMAIL_PROVIDERS as KNOWN } from "@/lib/email-providers";
 import { invalidServerEnvKeys } from "@/lib/env";
+import { decodeSigningSecret } from "./resend-webhook";
 import { Secret } from "./secret";
 
 /**
@@ -74,6 +75,21 @@ const value = (source: Source, name: string): string | undefined => {
 const printable = (text: string, min: number, max: number) =>
   text.length >= min && text.length <= max && /^[\x21-\x7e]+$/.test(text);
 
+/**
+ * Provider-specific shapes of the shared credential variables. Resend's API keys look like `re_...` (its documentation shows
+ * `Authorization: Bearer re_xxxxxxxxx`) and its webhook signing secret is Svix's `whsec_<base64>`, which must decode to a usable
+ * HMAC key. A provider without an entry only gets the generic printable-text rule.
+ */
+const CREDENTIAL_RULES: Record<
+  string,
+  { apiKey?: (text: string) => boolean; webhookSecret?: (text: string) => boolean }
+> = {
+  resend: {
+    apiKey: (text) => /^re_[!-~]{6,500}$/.test(text),
+    webhookSecret: (text) => decodeSigningSecret(text) !== null,
+  },
+};
+
 export const API_KEY_LENGTH = { min: 8, max: 512 } as const;
 /** A signing secret shorter than this is guessable; providers issue far longer ones. */
 export const WEBHOOK_SECRET_LENGTH = { min: 24, max: 512 } as const;
@@ -129,10 +145,18 @@ export function assessEmailConfig(
     else if (!valid(text)) problems.push({ variable: name, kind: "malformed" });
   };
   if (role === "web") check(EMAIL_ENV.platformDomain, isValidEmailDomain);
-  check(EMAIL_ENV.apiKey, (text) => printable(text, API_KEY_LENGTH.min, API_KEY_LENGTH.max));
+  const rules = CREDENTIAL_RULES[provider];
+  check(
+    EMAIL_ENV.apiKey,
+    (text) =>
+      printable(text, API_KEY_LENGTH.min, API_KEY_LENGTH.max) && (rules?.apiKey?.(text) ?? true),
+  );
   if (role === "web") {
-    check(EMAIL_ENV.webhookSecret, (text) =>
-      printable(text, WEBHOOK_SECRET_LENGTH.min, WEBHOOK_SECRET_LENGTH.max),
+    check(
+      EMAIL_ENV.webhookSecret,
+      (text) =>
+        printable(text, WEBHOOK_SECRET_LENGTH.min, WEBHOOK_SECRET_LENGTH.max) &&
+        (rules?.webhookSecret?.(text) ?? true),
     );
   }
   return { state: problems.length > 0 ? "misconfigured" : "ready", problems, warnings };

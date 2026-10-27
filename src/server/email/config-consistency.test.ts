@@ -24,10 +24,15 @@ const production = {
   GEMINI_API_KEY: "gemini-key",
 };
 
-const providers = [undefined, "", "   ", "fake", " fake ", "FAKE", "mystery"];
+const providers = [undefined, "", "   ", "fake", " fake ", "FAKE", "mystery", "resend", "Resend"];
 const domains = [undefined, "mail.example.test", "Bad Domain"];
-const apiKeys = [undefined, "short", "valid-key-value-123"];
-const secrets = [undefined, "short", "valid-webhook-secret-0123456789"];
+const apiKeys = [undefined, "short", "valid-key-value-123", "re_valid_key_value_123"];
+const secrets = [
+  undefined,
+  "short",
+  "valid-webhook-secret-0123456789",
+  "whsec_MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3",
+];
 
 function* combos() {
   for (const EMAIL_PROVIDER of providers)
@@ -71,6 +76,16 @@ describe("one decision for startup, the check script and readiness", () => {
     // The table is not vacuous: it contains both outcomes in quantity.
     expect(stopped).toBeGreaterThan(100);
     expect(usable).toBeGreaterThan(10);
+    // ...and a complete Resend configuration is among the usable ones.
+    expect(
+      productionConfigProblems("web", {
+        ...production,
+        EMAIL_PROVIDER: "resend",
+        EMAIL_PLATFORM_DOMAIN: "mail.example.test",
+        EMAIL_PROVIDER_API_KEY: "re_valid_key_value_123",
+        EMAIL_WEBHOOK_SECRET: "whsec_MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3",
+      }),
+    ).toEqual([]);
   });
 
   it("the check script and the environment schema agree outside production as well (development never needs credentials)", () => {
@@ -86,7 +101,11 @@ describe("one decision for startup, the check script and readiness", () => {
         }
         // Anything the schema refuses is a problem for the check script too; the fake and "off" need nothing more.
         if (schemaRefuses) expect(check.state).toBe("misconfigured");
-        if (!schemaRefuses && email.EMAIL_PROVIDER?.trim() !== "fake") {
+        if (
+          !schemaRefuses &&
+          email.EMAIL_PROVIDER !== "fake" &&
+          email.EMAIL_PROVIDER !== "resend"
+        ) {
           expect(check.state).toBe(email.EMAIL_PROVIDER ? "misconfigured" : "disabled");
         }
       }

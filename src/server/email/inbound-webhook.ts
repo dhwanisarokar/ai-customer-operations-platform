@@ -58,6 +58,8 @@ export async function handleInboundWebhook(request: {
       : { status: 401, body: { status: "unauthorized" } };
   }
 
+  // Verified but not actionable: acknowledged so the provider stops retrying; nothing is read or written.
+  if (verified.kind === "ignored") return { status: 200, body: { status: "ignored" } };
   if (verified.kind === "delivery")
     return handleDeliveryReceipt(verified.event, verified.replayKey);
 

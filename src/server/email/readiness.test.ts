@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET } from "@/app/api/health/email/route";
 import { resetServerEnvForTesting } from "@/lib/env";
+import { API_KEY, WEBHOOK_SECRET, forbidNetwork } from "../../../tests/helpers/resend-mock";
 import { FakeEmailProvider } from "./fake-provider";
-import { setEmailProviderForTesting } from "./index";
+import { getEmailProvider, getSendingProvider, setEmailProviderForTesting } from "./index";
 import { checkEmailReadiness, evaluateEmailReadiness } from "./readiness";
 
 describe("evaluateEmailReadiness", () => {
@@ -190,5 +191,81 @@ describe("GET /api/health/email", () => {
     const body = await res.json();
     expect(body).toMatchObject({ status: "degraded", email: { config: "misconfigured" } });
     expect(JSON.stringify(body)).not.toMatch(/EMAIL_|fake/);
+  });
+});
+
+describe("Resend: readiness never claims more than is true", () => {
+  const resend = {
+    EMAIL_PROVIDER: "resend",
+    EMAIL_PLATFORM_DOMAIN: "mail.example.test",
+    EMAIL_PROVIDER_API_KEY: API_KEY,
+    EMAIL_WEBHOOK_SECRET: WEBHOOK_SECRET,
+  };
+  const env = (vars: Record<string, string>) => {
+    for (const [name, value] of Object.entries(vars)) vi.stubEnv(name, value);
+    resetServerEnvForTesting();
+    setEmailProviderForTesting(undefined);
+  };
+  beforeEach(() => {
+    forbidNetwork();
+    vi.stubEnv("DATABASE_URL", "postgresql://u:p@localhost:5432/ai_ops_test");
+    for (const name of Object.keys(resend)) vi.stubEnv(name, "");
+    resetServerEnvForTesting();
+    setEmailProviderForTesting(undefined);
+  });
+  afterEach(() => {
+    setEmailProviderForTesting(undefined);
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+    resetServerEnvForTesting();
+  });
+
+  it("in development a complete configuration builds the Resend adapter (declared readiness is accepted) and is ready", () => {
+    env(resend);
+    expect(getEmailProvider()?.name).toBe("resend");
+    expect(checkEmailReadiness()).toEqual({
+      status: "ok",
+      email: { config: "ready", sending: "available", inbound: "accepting" },
+    });
+  });
+
+  it("in PRODUCTION the configuration is valid but sending stays unavailable (declared, not verified): degraded, never healthy", () => {
+    env({ ...resend, NODE_ENV: "production" });
+    expect(getEmailProvider()?.name).toBe("resend");
+    expect(getSendingProvider()).toBeNull(); // the capability policy refuses it: live delivery stays disabled
+    expect(checkEmailReadiness()).toEqual({
+      status: "degraded",
+      email: { config: "ready", sending: "unavailable", inbound: "accepting" },
+    });
+  });
+
+  it.each(["EMAIL_PROVIDER_API_KEY", "EMAIL_WEBHOOK_SECRET", "EMAIL_PLATFORM_DOMAIN"])(
+    "a missing %s is degraded and NEVER falls back to the fake provider",
+    (name) => {
+      env({ ...resend, [name]: "" });
+      expect(checkEmailReadiness()).toMatchObject({
+        status: "degraded",
+        email: { config: "misconfigured", inbound: "off" },
+      });
+      const provider = getEmailProvider();
+      expect(provider?.name).not.toBe("fake");
+    },
+  );
+
+  it("an unusable API key gives NO provider at all (not the fake, not a half-built Resend)", () => {
+    env({ ...resend, EMAIL_PROVIDER_API_KEY: "sk_not_a_resend_key_123456" });
+    expect(getEmailProvider()).toBeNull();
+    expect(checkEmailReadiness()).toMatchObject({
+      status: "degraded",
+      email: { config: "misconfigured", sending: "unavailable" },
+    });
+  });
+
+  it("the report names no variable and carries no credential", () => {
+    env(resend);
+    const text = JSON.stringify(checkEmailReadiness());
+    expect(text).not.toContain(API_KEY);
+    expect(text).not.toContain(WEBHOOK_SECRET);
+    expect(text).not.toMatch(/EMAIL_|resend|whsec_|re_/);
   });
 });

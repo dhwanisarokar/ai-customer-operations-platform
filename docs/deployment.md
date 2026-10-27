@@ -174,7 +174,9 @@ PostgreSQL holds all business data; Redis holds only transient job state. Back u
 
 ## 12. Keeping email disabled
 
-Email must stay off in every deployment until a real adapter exists, is verified and approved (`docs/email-provider-readiness.md`). Enforcement, in layers: leave `EMAIL_PROVIDER` and `EMAIL_PLATFORM_DOMAIN` **unset**; `EMAIL_PROVIDER` accepts only `fake`; the fake
+**Phase E added a Resend adapter, and live delivery is still disabled.** `EMAIL_PROVIDER` accepts `fake` and `resend`; the adapter has only ever run against a mocked API, its readiness is `declared` (production refuses to send with it: `not_verified_for_production`), receiving mail is not implemented (`ensureAddress` refuses, so no organization can enable email), and nothing here is to be configured on a real deployment. When activation is approved (docs/email-provider-readiness.md, "The Resend adapter"), the web process needs `EMAIL_PROVIDER=resend`, `EMAIL_PLATFORM_DOMAIN`, `EMAIL_PROVIDER_API_KEY` (starts with `re_`) and `EMAIL_WEBHOOK_SECRET` (`whsec_...`); the worker needs `EMAIL_PROVIDER=resend` and `EMAIL_PROVIDER_API_KEY`. Both apply the same checks at startup and refuse to start with a missing or malformed value, naming only variable names.
+
+Email must stay off in every deployment until a real adapter is verified and approved (`docs/email-provider-readiness.md`). Enforcement, in layers: leave `EMAIL_PROVIDER` and `EMAIL_PLATFORM_DOMAIN` **unset**; `EMAIL_PROVIDER` accepts only `fake`; the fake
 is refused by environment validation, by the sender and by the capability policy in production; the only `EmailProvider` implementation in the code is the fake (`src/server/email/production-boundary.test.ts` fails if that changes); organizations cannot enable email
 without a configured provider and domain.
 

@@ -1,7 +1,7 @@
 # Provider readiness: evidence required before a real adapter is enabled (Phase 9.6)
 
 This is the gate between "an adapter exists" and "an adapter may send customers' email". Nothing here is satisfied today: the
-only provider is the in-memory **fake**, which models the behaviours but proves nothing about any real provider.
+only providers are the in-memory **fake**, which models the behaviours but proves nothing about any real provider, and the **Resend adapter** (Phase E), which has only ever run against a mocked API and is `declared`, never `verified` (see "The Resend adapter" below).
 
 ## Declared is not verified
 
@@ -42,6 +42,37 @@ queued earlier is not delivered and is not lost), the reasons are logged once (c
 - **Validate without sending anything:** `npm run email:check-config -- --role web|worker [--production]` reads the environment, prints names and kinds only, contacts nothing, exits 1 when misconfigured. `GET /api/health/email` reports the running web process (coarse states). Startup does not depend on provider connectivity.
 - **`loadEmailProviderConfig`** is the only intended reader of the credentials and has no caller yet (no adapter exists). It returns `null` for off and for the fake, a typed config with `Secret` values for a ready live provider, and throws names only otherwise. Its shape is deliberately limited to what the interface needs today; the adapter that needs more (an account id, a region) adds a field with its own validation and test.
 - **Not covered, by design:** a stopped or differently configured worker is invisible to the web process. The worker refuses to start with an invalid configuration, and a stopped worker shows in `/api/health/background`.
+
+## The Resend adapter (Phase E): built, tested against a MOCK, not activated
+
+`src/server/email/resend-provider.ts` and `resend-webhook.ts`. No request has ever been made to Resend and no email has been sent: the adapter takes an injected `fetch`, every test gives it a mock, and `forbidNetwork` (tests/helpers/resend-mock.ts) fails a test that touches the real network. `readiness` is `declared` with no evidence, so **production refuses to send with it** (`not_verified_for_production`) until a person fills in the checklist below and flips it; in development it may be used so sandboxes work.
+
+**Verified from Resend's and Svix's documentation** (resend.com/docs and docs.svix.com, read for this phase):
+
+- Send: `POST https://api.resend.com/emails`, `Authorization: Bearer re_...`, JSON `from` (`Name <addr>`), `to` (at most 50), `subject`, `text`, `headers`, `tags` (name and value: ASCII letters, digits, `_`, `-`), response `{ "id": "<uuid>" }`.
+- Idempotency: header `Idempotency-Key` (1-256 characters, kept **24 hours**). Same key and payload returns the original response and sends nothing again; a different payload is `409 invalid_idempotent_request`; a request still in flight is `409 concurrent_idempotent_requests` (safe to retry later); a bad key is `400 invalid_idempotency_key`.
+- Errors (status and `name`): 400/422 `validation_error`, `missing_required_field`...; 401 `missing_api_key` and `validation_error` ("API key is invalid"); 403 `validation_error` (domain not verified, test-mode recipient) and `restricted_api_key`/`suspended_api_key`/`invalid_permission`; 404, 405; 409 as above and `resource_locked`; 429 `rate_limit_exceeded`, `daily_quota_exceeded`, `monthly_quota_exceeded`; 500 `application_error`, 503 `service_unavailable` ("retry later").
+- Webhooks are Svix: headers `svix-id`, `svix-timestamp`, `svix-signature` (space-delimited `v1,<base64>`); signed content `${svix-id}.${svix-timestamp}.${raw body}`; HMAC-SHA256 with the base64-decoded part of the `whsec_` secret; constant-time comparison; the RAW body; a timestamp tolerance chosen by the integrator (300 s here, the default of Svix's libraries). Retry schedule: immediately, 5 s, 5 min, 30 min, 2 h, 5 h, 10 h, 10 h (about 27 h 35 min).
+- Events used: `email.sent`, `email.delivered`, `email.bounced` (`bounce.type` and `subType`), `email.complained`, `email.failed`, `email.suppressed`; payload `{ type, created_at, data: { email_id, tags, bounce, ... } }`.
+
+**Not documented on the pages read, so NOT assumed (each is an activation check):**
+
+1. Whether Resend **preserves our `Message-ID`, `In-Reply-To` and `References`** sent as custom `headers` (the platform threads customer replies on them). If it rewrites or rejects `Message-ID`, sending must change before activation.
+2. That a **retry of a webhook carries the same `svix-id`** (Resend states it for its inbox events; the adapter uses the id as the replay and event key) and **is re-signed with a fresh timestamp** (follows from a minutes-long tolerance and hours-long retries; declared in `RESEND_REPLAY`).
+3. The exact **bounce `type` values**: the page shows `Permanent` and `Temporary`; the adapter treats ONLY exactly `Permanent` as a bounce (which suppresses the address) and ignores everything else, including `Transient`, `Undetermined` and a missing type.
+4. **Receiving mail** (`email.received` and the retrieve-received-email API): not documented well enough to build on. The adapter therefore ignores `email.received`, and `ensureAddress` returns `receiving_not_supported`, so no organization can be switched on for a channel that could send but never receive the customer's reply. Activation includes building and verifying inbound.
+5. Whether `tags` come back on every event as an object (the adapter cross-checks `send_id` when present and ignores it otherwise).
+6. A **lookup of a send by idempotency key**: none is documented, so none is declared (`lookupByKey: false`). An ambiguous send is resolved only by retrying with the same key within the 24-hour window; if the budget ends first it stays `UNKNOWN` for an operator.
+
+**Duplicate prevention, stated honestly.** The platform's retries reuse the same `Idempotency-Key` and an identical body, and its whole retry horizon (about an hour) is far inside Resend's documented 24 hours, so a retry after a timeout returns the original email instead of sending a second one. That is Resend's documented behaviour, not exactly-once delivery: a key older than 24 hours, a payload that changed between attempts (a `409`, classified ambiguous, never resent) or an undocumented provider bug is outside what this design can prove.
+
+**Activation steps (a separate, reviewed change; none of them is done):**
+
+1. In a Resend SANDBOX account: verify the sending domain (SPF, DKIM, DMARC) and create a webhook endpoint for `/api/email/inbound`; store the API key and signing secret in the deployment's secret store (never a file in the repository).
+2. Run the sandbox checks above (1 to 6) with real requests, record the results in `docs/email-provider-evidence-resend.md`, and fix any adapter assumption that fails.
+3. Implement and verify inbound (item 4) or decide that replies are handled elsewhere.
+4. Only then set the adapter's readiness to `verified` with that evidence path, and set `EMAIL_PROVIDER=resend` and the credentials in staging first.
+5. Re-run `npm run email:check-config -- --production` for both roles and watch `/api/health/email` and the email alerts before real customers are reachable.
 
 ## What each declaration means, and the evidence it needs
 

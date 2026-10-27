@@ -8,6 +8,7 @@ import {
   EmailConfigError,
   assessEmailConfig,
   describeEmailProblems,
+  evaluateEmailConfiguration,
   loadEmailProviderConfig,
 } from "./config";
 import { Secret } from "./secret";
@@ -306,5 +307,92 @@ describe("credentials stay on the server", () => {
       );
     });
     expect(offenders).toEqual([]);
+  });
+});
+
+describe("Resend (the real provider this build knows)", () => {
+  const RESEND_KEY = "re_TestKey_0123456789abcdef";
+  const RESEND_SECRET = "whsec_MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3";
+  const resend = {
+    EMAIL_PROVIDER: "resend",
+    EMAIL_PLATFORM_DOMAIN: "mail.example.test",
+    EMAIL_PROVIDER_API_KEY: RESEND_KEY,
+    EMAIL_WEBHOOK_SECRET: RESEND_SECRET,
+  };
+  const real = (
+    role: "web" | "worker",
+    source: Record<string, string | undefined>,
+    production = true,
+  ) => evaluateEmailConfiguration(role, source, { production });
+
+  it("is a known provider: complete web and worker configurations are ready, in production too", () => {
+    for (const production of [true, false]) {
+      expect(real("web", resend, production)).toMatchObject({ state: "ready", problems: [] });
+      expect(
+        real(
+          "worker",
+          { EMAIL_PROVIDER: "resend", EMAIL_PROVIDER_API_KEY: RESEND_KEY },
+          production,
+        ),
+      ).toMatchObject({
+        state: "ready",
+      });
+    }
+  });
+
+  it.each([
+    ["a key without the re_ prefix", { EMAIL_PROVIDER_API_KEY: "sk_test_0123456789abcdef" }],
+    ["a key that is only the prefix", { EMAIL_PROVIDER_API_KEY: "re_" }],
+    ["a key with a space", { EMAIL_PROVIDER_API_KEY: "re_has a space in it" }],
+    [
+      "a generic long secret instead of whsec_",
+      { EMAIL_WEBHOOK_SECRET: "a-long-generic-secret-0123456789" },
+    ],
+    [
+      "a whsec_ value that is not base64",
+      { EMAIL_WEBHOOK_SECRET: "whsec_this is not base64 at all!!" },
+    ],
+    [
+      "a whsec_ value that decodes to too few bytes",
+      { EMAIL_WEBHOOK_SECRET: "whsec_YWJjZGVmZ2hpamtsbW5vcHFy".slice(0, 14) },
+    ],
+  ])("%s is MALFORMED (present, wrong shape), not missing", (_label, patch) => {
+    const [name] = Object.keys(patch);
+    expect(real("web", { ...resend, ...patch }).problems).toEqual([
+      { variable: name, kind: "malformed" },
+    ]);
+  });
+
+  it.each(["EMAIL_PROVIDER_API_KEY", "EMAIL_WEBHOOK_SECRET", "EMAIL_PLATFORM_DOMAIN"])(
+    "a missing %s is MISSING",
+    (name) => {
+      expect(real("web", { ...resend, [name]: undefined }).problems).toEqual([
+        { variable: name, kind: "missing" },
+      ]);
+    },
+  );
+
+  it("the worker neither needs nor judges the webhook secret or the domain", () => {
+    const workerEnv = {
+      EMAIL_PROVIDER: "resend",
+      EMAIL_PROVIDER_API_KEY: RESEND_KEY,
+      EMAIL_WEBHOOK_SECRET: "garbage",
+    };
+    expect(assessEmailConfig("worker", workerEnv, { production: true }).state).toBe("ready");
+  });
+
+  it("never falls back to the fake: a broken Resend configuration is misconfigured, never 'fake' or 'disabled'", () => {
+    for (const production of [true, false]) {
+      expect(real("web", { ...resend, EMAIL_PROVIDER_API_KEY: undefined }, production).state).toBe(
+        "misconfigured",
+      );
+    }
+  });
+
+  it("the secrets stay out of every diagnostic", () => {
+    const result = real("web", { ...resend, EMAIL_WEBHOOK_SECRET: "bad" });
+    const text = JSON.stringify(result) + describeEmailProblems(result.problems).join(" ");
+    expect(text).not.toContain(RESEND_KEY);
+    expect(text).not.toContain(RESEND_SECRET);
   });
 });

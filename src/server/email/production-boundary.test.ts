@@ -25,12 +25,13 @@ function sourceFiles(dir: string): string[] {
 const rel = (file: string) => file.slice(root.length + 1).replaceAll("\\", "/");
 
 describe("a real provider cannot be selected", () => {
-  it("EMAIL_PROVIDER accepts only 'fake' (every real provider name is refused at startup)", () => {
+  it("EMAIL_PROVIDER accepts only the providers this build knows (fake, resend); every other name is refused at startup", () => {
     expect(() => parseServerEnv({ ...base, EMAIL_PROVIDER: "fake" })).not.toThrow();
+    expect(() => parseServerEnv({ ...base, EMAIL_PROVIDER: "resend" })).not.toThrow();
     expect(parseServerEnv({ ...base, EMAIL_PROVIDER: "" }).EMAIL_PROVIDER).toBeUndefined();
     for (const name of [
       "mailgun",
-      "resend",
+      "Resend",
       "sendgrid",
       "ses",
       "postmark",
@@ -56,18 +57,36 @@ describe("a real provider cannot be selected", () => {
     expect(new FakeEmailProvider("s").readiness).toEqual({ status: "fake", evidence: null });
   });
 
-  it("the only EmailProvider implementation in the application is the fake", () => {
+  it("the only EmailProvider implementations in the application are the fake and the Resend adapter", () => {
     const implementations = sourceFiles(join(root, "src"))
       .filter((file) => /\bimplements\s+EmailProvider\b/.test(readFileSync(file, "utf8")))
-      .map(rel);
-    expect(implementations).toEqual(["src/server/email/fake-provider.ts"]);
+      .map(rel)
+      .sort();
+    expect(implementations).toEqual([
+      "src/server/email/fake-provider.ts",
+      "src/server/email/resend-provider.ts",
+    ]);
   });
 
-  it("the provider factory constructs nothing but the fake", () => {
+  it("the provider factory builds nothing but the fake and the Resend adapter (through its own factory)", () => {
     const factory = readFileSync(join(root, "src/server/email/index.ts"), "utf8");
     expect([...factory.matchAll(/new\s+(\w+EmailProvider)\b/g)].map((m) => m[1])).toEqual([
       "FakeEmailProvider",
     ]);
+    expect(factory).toContain("createResendProvider(");
+  });
+
+  it("the Resend adapter can NEVER send in production until it is verified: declared readiness, no evidence", async () => {
+    const { ResendEmailProvider } = await import("./resend-provider");
+    const { Secret } = await import("./secret");
+    const resend = new ResendEmailProvider({ apiKey: new Secret("re_test_key_123456") });
+    expect(resend.readiness).toEqual({ status: "declared", evidence: null });
+    expect(assessProvider(resend, { production: true })).toEqual({
+      ok: false,
+      reasons: ["not_verified_for_production"],
+    });
+    // Usable only while developing (declared), so tests and sandboxes can exercise it.
+    expect(assessProvider(resend, { production: false }).ok).toBe(true);
   });
 });
 

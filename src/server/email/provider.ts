@@ -105,6 +105,8 @@ export type NormalizedInboundEmail = z.infer<typeof normalizedInboundEmailSchema
 export type VerifiedWebhook =
   | { ok: true; kind: "inbound"; providerRef: string; replayKey: string }
   | { ok: true; kind: "delivery"; event: DeliveryEvent; replayKey: string }
+  /** Authentic, but nothing the platform acts on (an event type it does not map, a temporary bounce): acknowledge, change nothing. */
+  | { ok: true; kind: "ignored"; replayKey: string }
   | { ok: false; reason: "bad_signature" | "stale" | "malformed" };
 
 // ---- delivery events ---------------------------------------------------------------------------------
