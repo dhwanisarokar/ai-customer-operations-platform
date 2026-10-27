@@ -542,16 +542,16 @@ describeDb("Resend adapter in the full pipeline (mocked API only)", () => {
       );
     });
 
-    it("`email.received` (Resend's inbound) is acknowledged and creates NO customer, conversation or message", async () => {
+    it("`email.received` is a pointer: the message is fetched from the receiving API (see email-resend-inbound.test.ts); with the API not answering it is retried and nothing is stored", async () => {
       const before = await snapshot();
+      mock = mockResend([errorReply(404, "not_found")]);
       const res = await post(
-        event("email.received", "re-inbound-1", {
-          from: "stranger@evil.test",
-          subject: "Hello",
-          text: "hi",
-        }),
+        event("email.received", "re-inbound-1", { from: "stranger@evil.test", subject: "Hello" }),
       );
-      expect(res).toEqual({ status: 200, body: { status: "ignored" } });
+      expect(res).toEqual({ status: 503, body: { status: "unavailable" } });
+      expect(mock.calls.map((c) => c.url)).toEqual([
+        "https://api.resend.com/emails/receiving/re-inbound-1?html_format=cid",
+      ]);
       expect(await snapshot()).toEqual(before);
     });
   });

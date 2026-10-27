@@ -1,11 +1,12 @@
 import { assertSafeHeaderValue } from "./address";
 import type { Secret } from "./secret";
 import { Secret as SecretValue } from "./secret";
+import { normalizeReceivedEmail } from "./resend-inbound";
 import { decodeSigningSecret, RESEND_REPLAY, verifyResendWebhook } from "./resend-webhook";
 import type {
   AddressCheck,
   EmailProvider,
-  NormalizedInboundEmail,
+  InboundFetchResult,
   OutboundEmail,
   ProviderReadiness,
   SendResult,
@@ -28,10 +29,18 @@ import type {
  * What is NOT claimed: exactly-once delivery (the guarantee is Resend's documented 24-hour idempotency, and the platform keeps
  * its whole retry horizon inside it); a lookup by key (none is documented, so none is declared); that Resend preserves our
  * `Message-ID`, `In-Reply-To` and `References` headers (documented only as "custom headers": a sandbox check is part of
- * activation); inbound mail (Resend's receiving API is not implemented here: see `ensureAddress`).
+ * activation). Inbound mail (Phase F) is fetched through the documented receiving API and normalized in `resend-inbound.ts`; every
+ * message is HELD for review because Resend documents authentication verdicts but not the domains they passed for.
  */
 
 export const RESEND_API_URL = "https://api.resend.com/emails";
+/** `GET {this}/{id}?html_format=cid`: the documented "retrieve received email" endpoint. */
+export const RESEND_RECEIVING_URL = "https://api.resend.com/emails/receiving";
+/** The fetch of an inbound message is bounded tighter than a send: nothing is waiting on it, and a retry is free. */
+export const RESEND_FETCH_TIMEOUT_MS = 15_000;
+/** A received-email response larger than this is refused (inline images are requested as `cid:` references, not base64). */
+export const MAX_RECEIVED_RESPONSE_BYTES = 5 * 1024 * 1024;
+const RECEIVED_ID = /^[A-Za-z0-9_-]{1,256}$/;
 /** Shorter than the worker's own 45 s bound, so the adapter classifies a timeout itself instead of the worker doing it. */
 export const RESEND_REQUEST_TIMEOUT_MS = 30_000;
 const MAX_ERROR_BODY_BYTES = 16 * 1024;
@@ -143,6 +152,8 @@ export type ResendOptions = {
   webhookSecret?: Secret | null;
   fetch?: ResendFetch;
   requestTimeoutMs?: number;
+  /** The platform domain (`EMAIL_PLATFORM_DOMAIN`): the only domain `ensureAddress` accepts. */
+  platformDomain?: string | null;
 };
 
 export class ResendEmailProvider implements EmailProvider {
@@ -155,6 +166,7 @@ export class ResendEmailProvider implements EmailProvider {
   readonly #webhookKey: Buffer | null;
   readonly #fetch: ResendFetch;
   readonly #timeoutMs: number;
+  readonly #platformDomain: string | null;
 
   constructor(options: ResendOptions) {
     this.#apiKey = options.apiKey;
@@ -163,15 +175,20 @@ export class ResendEmailProvider implements EmailProvider {
       : null;
     this.#fetch = options.fetch ?? ((input, init) => fetch(input, init));
     this.#timeoutMs = options.requestTimeoutMs ?? RESEND_REQUEST_TIMEOUT_MS;
+    this.#platformDomain = options.platformDomain?.toLowerCase() ?? null;
   }
 
   /**
-   * Receiving mail through Resend is not implemented: its receiving API (and the `email.received` payload) is not documented
-   * well enough to build on without guessing. Refusing here keeps an organization from being switched on for a channel that
-   * could send but never receive the customer's reply. Activation includes verifying the receiving contract and replacing this.
+   * Resend receives mail for EVERY address at a domain that has its MX record (resend.com/docs/dashboard/receiving/introduction),
+   * and no per-address provisioning call is documented, so there is nothing to ask the API. This only checks that the address is on
+   * the platform domain; it does NOT prove the MX record or the domain's verification, which are activation checks (see
+   * docs/email-provider-readiness.md). Never contacts Resend.
    */
-  async ensureAddress(): Promise<AddressCheck> {
-    return { ok: false, code: "receiving_not_supported" };
+  async ensureAddress(address: string): Promise<AddressCheck> {
+    if (!this.#platformDomain) return { ok: false, code: "platform_domain_unknown" };
+    return address.toLowerCase().endsWith(`@${this.#platformDomain}`)
+      ? { ok: true }
+      : { ok: false, code: "address_not_on_platform_domain" };
   }
 
   verifyWebhook(input: {
@@ -182,9 +199,49 @@ export class ResendEmailProvider implements EmailProvider {
     return verifyResendWebhook(this.#webhookKey, input);
   }
 
-  /** Unreachable today: `verifyWebhook` never returns an inbound notification (see `ensureAddress`). */
-  async fetchInboundEmail(): Promise<NormalizedInboundEmail | null> {
-    return null;
+  /**
+   * Fetches a received message by the id the VERIFIED webhook named (`GET /emails/receiving/{id}?html_format=cid`, Bearer key,
+   * never a URL taken from a payload) and normalizes it (`resend-inbound.ts`). Classification of the outcome:
+   *   - the message: ingested by the platform's own pipeline;
+   *   - `null` ("not now", the provider retries): 404 (not available yet), 401/403 (our credential refused), 429, 5xx, a transport
+   *     error or timeout, a redirect;
+   *   - `{ permanent }`: any other 4xx, an answer that is not a message (or names another id), an oversized answer, a message with
+   *     nobody it was received for.
+   * No URL in the response (`raw.download_url`, attachment URLs) is ever requested. Never throws.
+   */
+  async fetchInboundEmail(providerRef: string): Promise<InboundFetchResult> {
+    // The id becomes a URL path segment: only the characters Resend ids use are allowed, so nothing can alter the path.
+    if (!RECEIVED_ID.test(providerRef)) return { permanent: "malformed" };
+    const timeout = new AbortController();
+    const timer = setTimeout(() => timeout.abort(), RESEND_FETCH_TIMEOUT_MS);
+    try {
+      const response = await this.#fetch(`${RESEND_RECEIVING_URL}/${providerRef}?html_format=cid`, {
+        method: "GET",
+        headers: { Authorization: `Bearer ${this.#apiKey.reveal()}`, Accept: "application/json" },
+        redirect: "manual",
+        signal: timeout.signal,
+      });
+      const status = response.status;
+      if (status >= 200 && status < 300) {
+        const text = await readBounded(response, MAX_RECEIVED_RESPONSE_BYTES);
+        if (text === null) return { permanent: "too_large" };
+        let json: unknown;
+        try {
+          json = JSON.parse(text);
+        } catch {
+          return { permanent: "malformed" };
+        }
+        return normalizeReceivedEmail(json, providerRef);
+      }
+      if (status === 404 || status === 401 || status === 403 || status === 429 || status >= 500)
+        return null;
+      if (status >= 300 && status < 400) return null;
+      return { permanent: "rejected" };
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   async sendEmail(message: OutboundEmail, options?: { signal?: AbortSignal }): Promise<SendResult> {
@@ -283,6 +340,7 @@ export class ResendEmailProvider implements EmailProvider {
 export function createResendProvider(env: {
   EMAIL_PROVIDER_API_KEY?: string | undefined;
   EMAIL_WEBHOOK_SECRET?: string | undefined;
+  EMAIL_PLATFORM_DOMAIN?: string | undefined;
 }): ResendEmailProvider | null {
   const apiKey = env.EMAIL_PROVIDER_API_KEY?.trim();
   if (!apiKey || !/^re_[\x21-\x7e]{6,500}$/.test(apiKey)) return null;
@@ -291,5 +349,6 @@ export function createResendProvider(env: {
   return new ResendEmailProvider({
     apiKey: new SecretValue(apiKey),
     webhookSecret: secret ? new SecretValue(secret) : null,
+    platformDomain: env.EMAIL_PLATFORM_DOMAIN ?? null,
   });
 }

@@ -23,6 +23,7 @@ export type MetricName =
   // email webhook
   | "email_webhook_rejected_total"
   | "email_fetch_unavailable_total"
+  | "email_fetch_permanent_total"
   | "email_inbound_total"
   | "email_inbound_automated_total"
   | "email_quota_exhausted_total"

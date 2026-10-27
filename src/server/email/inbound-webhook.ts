@@ -76,6 +76,17 @@ export async function handleInboundWebhook(request: {
     return { status: 503, body: { status: "unavailable" } };
   }
 
+  if ("permanent" in email) {
+    // Authentic, but never ingestible: acknowledged (a retry cannot help), remembered, counted by reason only.
+    metrics.increment("email_fetch_permanent_total", { reason: email.permanent });
+    await emailInboundRepository.recordWebhookEvent(
+      verified.replayKey,
+      "IGNORED",
+      `fetch_${email.permanent}`,
+    );
+    return { status: 200, body: { status: "ignored" } };
+  }
+
   const results = await ingestInboundEmail(email);
   const summary = summarize(results);
   await emailInboundRepository.recordWebhookEvent(

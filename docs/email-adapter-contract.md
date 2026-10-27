@@ -63,6 +63,10 @@ real payload in hand: (a) the provider also exposes the domains (use them); (b) 
 the provider strips any sender-supplied copy; (c) the adapter verifies DKIM itself from the raw message. Until one of these
 is confirmed, do not map a bare verdict to `pass` with a guessed domain: report `none`.
 
+## 4b. Fetching inbound mail: three answers (Phase F)
+
+`fetchInboundEmail(ref)` returns the message, `null` (not retrievable NOW: the webhook is answered 503 and the provider retries; use it for not-yet-available, rate limits, outages, a refused credential, transport errors) or `{ permanent: "malformed" | "too_large" | "unroutable" | "rejected" }` (it can never be ingested: acknowledged, recorded as ignored with the reason, never retried). Throwing is a bug (500, retried). The reference comes from the VERIFIED notification only, is validated before it becomes part of a URL, and no URL found in a response is ever requested.
+
 ## 5. Automated mail and loops (`automated`, `signals`)
 
 `automated` is the adapter's own verdict and stays sticky: true for any of `Auto-Submitted` other than `no`, `Precedence: bulk|junk|auto_reply`, mailing-list

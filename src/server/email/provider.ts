@@ -101,6 +101,12 @@ export const normalizedInboundEmailSchema = z.object({
 });
 export type NormalizedInboundEmail = z.infer<typeof normalizedInboundEmailSchema>;
 
+/** What `fetchInboundEmail` can answer: the message, "not now" (null), or "never" (see the interface). */
+export type InboundFetchResult =
+  | NormalizedInboundEmail
+  | null
+  | { permanent: "malformed" | "too_large" | "unroutable" | "rejected" };
+
 /** The result of verifying a webhook request. `replayKey` must be remembered by the caller (single use). */
 export type VerifiedWebhook =
   | { ok: true; kind: "inbound"; providerRef: string; replayKey: string }
@@ -227,8 +233,13 @@ export interface EmailProvider {
     now?: Date;
   }): VerifiedWebhook;
 
-  /** Fetches the authoritative message for a reference returned by `verifyWebhook`. */
-  fetchInboundEmail(providerRef: string): Promise<NormalizedInboundEmail | null>;
+  /**
+   * Fetches the authoritative message for a reference returned by `verifyWebhook`. `null` = not retrievable NOW (not yet
+   * available, a rate limit, an outage, our credential refused): the notification is answered 503 and the provider retries. A
+   * `{ permanent }` result = it can never be ingested (the provider's answer is not a message we can understand, it is too large,
+   * or it names no recipient we could route): acknowledged and recorded as ignored, never retried. Throwing is a bug (500, retried).
+   */
+  fetchInboundEmail(providerRef: string): Promise<InboundFetchResult>;
 
   /**
    * Sends one email. Must not throw for provider errors: it classifies them (see `SendResult`). The platform aborts

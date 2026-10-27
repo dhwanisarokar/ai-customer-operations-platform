@@ -317,7 +317,6 @@ describe("event mapping (explicit table, nothing inferred)", () => {
     "email.opened",
     "email.clicked",
     "email.scheduled",
-    "email.received",
     "domain.created",
     "contact.updated",
     "suppression.added",
@@ -325,6 +324,72 @@ describe("event mapping (explicit table, nothing inferred)", () => {
     "something.new",
   ])("%s is verified and IGNORED (acknowledged, no state)", (type) => {
     expect(map(type, {})).toEqual({ ok: true, kind: "ignored", replayKey: "resend:msg_1" });
+  });
+
+  describe("email.received: an INBOUND notification that is only a pointer", () => {
+    it("is verified and returns the email id as the reference to fetch; nothing else in the payload is read", () => {
+      const result = map("email.received", {
+        email_id: "rcv-7",
+        from: "attacker@evil.test",
+        to: ["help-b@mail.platform.test"],
+        received_for: ["help-b@mail.platform.test"],
+        organizationId: "org-evil",
+        subject: "ignored",
+      });
+      expect(result).toEqual({
+        ok: true,
+        kind: "inbound",
+        providerRef: "rcv-7",
+        replayKey: "resend:msg_1",
+      });
+    });
+
+    it("without a usable email id it is malformed", () => {
+      for (const data of [
+        {},
+        { email_id: "" },
+        { email_id: 3 },
+        { email_id: "a b" },
+        { email_id: "../x" },
+      ]) {
+        expect(map("email.received", data)).toEqual({ ok: false, reason: "malformed" });
+      }
+    });
+
+    it("is refused like every request when unsigned, forged, tampered or stale", () => {
+      const request = signedResendWebhook(resendEvent("email.received", { email_id: "rcv-7" }), {
+        id: "msg_1",
+      });
+      expect(verify({ ...request, headers: {} })).toEqual({ ok: false, reason: "malformed" });
+      expect(
+        verify({ ...request, headers: { ...request.headers, "svix-signature": "v1,AAAA" } }),
+      ).toEqual({ ok: false, reason: "bad_signature" });
+      expect(verify({ ...request, rawBody: request.rawBody.replace("rcv-7", "rcv-8") })).toEqual({
+        ok: false,
+        reason: "bad_signature",
+      });
+      expect(verify(request, new Date(Date.now() + 3600_000))).toEqual({
+        ok: false,
+        reason: "stale",
+      });
+      expect(verify(request, undefined, null)).toEqual({ ok: false, reason: "bad_signature" });
+    });
+
+    it("the replay key is the svix-id (stable across Svix retries), exactly like the outbound events", () => {
+      const a = signedResendWebhook(resendEvent("email.received", { email_id: "rcv-7" }), {
+        id: "msg_same",
+      });
+      const b = signedResendWebhook(resendEvent("email.received", { email_id: "rcv-7" }), {
+        id: "msg_same",
+        at: new Date(Date.now() + 1000),
+      });
+      const key = (r: typeof a) => {
+        const v = verify(r);
+        return v.ok ? v.replayKey : null;
+      };
+      expect(key(a)).toBe("resend:msg_same");
+      expect(key(b)).toBe(key(a));
+    });
   });
 
   it("an event we map without a usable email id is malformed (not ignored: it points at a contract change)", () => {

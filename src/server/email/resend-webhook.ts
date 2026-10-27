@@ -112,7 +112,8 @@ const emailId = z
  *   email.complained  -> complained
  *   email.failed      -> rejected    (Resend could not send it: invalid recipient, key, domain, quota)
  *   email.suppressed  -> rejected    (Resend refused to send to a suppressed address; code `suppressed`)
- *   everything else (delivery_delayed, opened, clicked, scheduled, received, domain.*, contact.*, ...) -> ignored
+ *   email.received    -> an INBOUND notification (a pointer only: the message is fetched by id, see resend-inbound.ts)
+ *   everything else (delivery_delayed, opened, clicked, scheduled, domain.*, contact.*, ...) -> ignored
  */
 const TYPE_TABLE: Record<string, ReceiptType | "bounce" | undefined> = {
   "email.sent": "accepted",
@@ -137,6 +138,7 @@ function machineCode(raw: unknown): string | null {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 type Mapped =
+  | { kind: "inbound"; providerRef: string }
   | {
       kind: "receipt";
       type: ReceiptType;
@@ -149,6 +151,15 @@ type Mapped =
   | { kind: "malformed" };
 
 function mapEvent(event: z.infer<typeof envelope>, fallbackAt: Date): Mapped {
+  // An inbound message: the notification is only a pointer (Resend: "Webhooks do not include the email body, headers, or
+  // attachments"), so NOTHING else in this payload is read, trusted or used for routing. The message is fetched by id.
+  if (event.type === "email.received") {
+    // Stricter than other event ids: this one becomes a URL path segment, so only what Resend ids are made of is allowed.
+    const id = event.data.email_id;
+    return typeof id === "string" && /^[A-Za-z0-9_-]{1,256}$/.test(id)
+      ? { kind: "inbound", providerRef: id }
+      : { kind: "malformed" };
+  }
   const entry = TYPE_TABLE[event.type];
   if (entry === undefined) return { kind: "ignored" };
   const id = emailId.safeParse(event.data.email_id);
@@ -211,6 +222,9 @@ export function verifyResendWebhook(
   const mapped = mapEvent(parsed.data, new Date(Number(verified.timestamp) * 1000));
   if (mapped.kind === "malformed") return { ok: false, reason: "malformed" };
   if (mapped.kind === "ignored") return { ok: true, kind: "ignored", replayKey };
+  if (mapped.kind === "inbound") {
+    return { ok: true, kind: "inbound", providerRef: mapped.providerRef, replayKey };
+  }
 
   const event: DeliveryReceipt = {
     eventId: replayKey,

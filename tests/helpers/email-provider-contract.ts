@@ -181,8 +181,9 @@ export function emailProviderContract(name: string, make: () => ContractHarness)
         if (!verified.ok || verified.kind !== "inbound") throw new Error("expected inbound");
         const email = await h.provider.fetchInboundEmail(verified.providerRef);
         expect(email).not.toBeNull();
-        expect(email?.text.length).toBeLessThanOrEqual(100_000);
-        expect(email?.to.length).toBeGreaterThan(0);
+        if (!email || "permanent" in email) throw new Error("expected a message");
+        expect(email.text.length).toBeLessThanOrEqual(100_000);
+        expect(email.to.length).toBeGreaterThan(0);
       });
 
       it("returns null for an unknown reference", async () => {

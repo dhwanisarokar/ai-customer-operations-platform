@@ -289,13 +289,180 @@ describe("ResendEmailProvider: offline", () => {
     });
   });
 
-  describe("receiving mail is not supported (and says so)", () => {
-    it("refuses to provision an address, so an organization cannot be switched on for a channel that cannot receive replies", async () => {
-      expect(await make(mockResend().fetch).ensureAddress()).toEqual({
-        ok: false,
-        code: "receiving_not_supported",
+  describe("receiving: address check and the fetch of a received message (documented GET /emails/receiving/{id})", () => {
+    const makeWithDomain = (fetch: ResendFetch) =>
+      new ResendEmailProvider({
+        apiKey: new Secret(API_KEY),
+        webhookSecret: new Secret(WEBHOOK_SECRET),
+        fetch,
+        platformDomain: "mail.platform.test",
       });
-      expect(await make(mockResend().fetch).fetchInboundEmail()).toBeNull();
+    const received = (over: Record<string, unknown> = {}) => ({
+      id: "rcv-1",
+      from: "eve@customer.test",
+      to: ["help-a@mail.platform.test"],
+      received_for: ["help-a@mail.platform.test"],
+      subject: "Hello",
+      text: "Hi there",
+      created_at: "2026-10-14T12:00:00.000Z",
+      attachments: [],
+      ...over,
+    });
+
+    it("ensureAddress checks the platform domain locally and never contacts Resend", async () => {
+      const mock = mockResend([]);
+      const provider = makeWithDomain(mock.fetch);
+      expect(await provider.ensureAddress("help-a@mail.platform.test")).toEqual({ ok: true });
+      expect(await provider.ensureAddress("HELP-A@MAIL.PLATFORM.TEST")).toEqual({ ok: true });
+      expect(await provider.ensureAddress("help@other.test")).toEqual({
+        ok: false,
+        code: "address_not_on_platform_domain",
+      });
+      expect(await provider.ensureAddress("help@evil.mail.platform.test.attacker.test")).toEqual({
+        ok: false,
+        code: "address_not_on_platform_domain",
+      });
+      expect(await make(mockResend().fetch).ensureAddress("help-a@mail.platform.test")).toEqual({
+        ok: false,
+        code: "platform_domain_unknown",
+      });
+      expect(mock.calls).toHaveLength(0);
+    });
+
+    it("requests exactly the documented endpoint with the bearer key and inline images as cid references, and follows no redirect", async () => {
+      const mock = mockResend([json(200, received())]);
+      const result = await makeWithDomain(mock.fetch).fetchInboundEmail("rcv-1");
+      expect(result).toMatchObject({
+        providerMessageId: "resend:rcv-1",
+        from: "eve@customer.test",
+        deliveredTo: ["help-a@mail.platform.test"],
+      });
+      expect(mock.calls).toHaveLength(1);
+      expect(mock.calls[0].url).toBe(
+        "https://api.resend.com/emails/receiving/rcv-1?html_format=cid",
+      );
+      expect(mock.calls[0].method).toBe("GET");
+      expect(mock.calls[0].headers.Authorization).toBe(`Bearer ${API_KEY}`);
+      expect(mock.calls[0].redirect).toBe("manual");
+    });
+
+    it.each([
+      ["a path traversal", "../emails"],
+      ["a query injection", "id?x=1"],
+      ["a URL", "https://evil.test/x"],
+      ["a slash", "a/b"],
+      ["whitespace", "a b"],
+      ["an empty id", ""],
+      ["an oversized id", "x".repeat(300)],
+    ])("%s is refused as an id before any request is built", async (_l, id) => {
+      const mock = mockResend([json(200, received())]);
+      expect(await makeWithDomain(mock.fetch).fetchInboundEmail(id)).toEqual({
+        permanent: "malformed",
+      });
+      expect(mock.calls).toHaveLength(0);
+    });
+
+    it.each([
+      [404, "not available yet"],
+      [401, "our credential refused"],
+      [403, "forbidden"],
+      [429, "rate limited"],
+      [500, "server error"],
+      [503, "unavailable"],
+      [301, "a redirect"],
+    ])(
+      "%i (%s) is 'not now': null, so the webhook is answered 503 and Resend retries",
+      async (status) => {
+        const mock = mockResend([new Response("", { status })]);
+        expect(await makeWithDomain(mock.fetch).fetchInboundEmail("rcv-1")).toBeNull();
+      },
+    );
+
+    it.each([400, 422, 410])("%i is permanent (a retry cannot help)", async (status) => {
+      const mock = mockResend([new Response("", { status })]);
+      expect(await makeWithDomain(mock.fetch).fetchInboundEmail("rcv-1")).toEqual({
+        permanent: "rejected",
+      });
+    });
+
+    it("a transport error and a timeout are 'not now', and the call never throws", async () => {
+      expect(
+        await makeWithDomain(mockResend([new TypeError("fetch failed")]).fetch).fetchInboundEmail(
+          "rcv-1",
+        ),
+      ).toBeNull();
+      const throwing: ResendFetch = () => {
+        throw new Error("boom");
+      };
+      expect(await makeWithDomain(throwing).fetchInboundEmail("rcv-1")).toBeNull();
+    });
+
+    it.each([
+      ["not JSON", new Response("<html>", { status: 200 })],
+      ["JSON of the wrong shape", json(200, { id: "rcv-1" })],
+      ["a response about ANOTHER message", json(200, received({ id: "someone-elses" }))],
+      ["an unparseable From", json(200, received({ from: "not an address" }))],
+      ["an unparseable date", json(200, received({ created_at: "yesterday" }))],
+    ])("%s is permanently malformed, never believed", async (_l, reply) => {
+      expect(await makeWithDomain(mockResend([reply]).fetch).fetchInboundEmail("rcv-1")).toEqual({
+        permanent: "malformed",
+      });
+    });
+
+    it("an oversized response is refused without reading it all", async () => {
+      const big = new Response(JSON.stringify(received({ html: "x".repeat(6 * 1024 * 1024) })), {
+        status: 200,
+      });
+      expect(await makeWithDomain(mockResend([big]).fetch).fetchInboundEmail("rcv-1")).toEqual({
+        permanent: "too_large",
+      });
+    });
+
+    it("a message nobody it was received for names is unroutable (acknowledged, never guessed)", async () => {
+      const mock = mockResend([
+        json(200, received({ received_for: [] })),
+        json(200, received({ received_for: undefined, to: ["help-a@mail.platform.test"] })),
+      ]);
+      const provider = makeWithDomain(mock.fetch);
+      expect(await provider.fetchInboundEmail("rcv-1")).toEqual({ permanent: "unroutable" });
+      expect(await provider.fetchInboundEmail("rcv-1")).toEqual({ permanent: "unroutable" });
+    });
+
+    it("never requests any URL the response contains (raw download, attachments, links in the body)", async () => {
+      const mock = mockResend([
+        json(
+          200,
+          received({
+            raw: { download_url: "https://evil.test/raw", expires_at: "2099-01-01T00:00:00Z" },
+            html: '<img src="http://169.254.169.254/latest/meta-data"> <a href="https://evil.test/x">x</a>',
+            text: "see https://evil.test/text",
+            attachments: [
+              {
+                id: "a1",
+                filename: "x.pdf",
+                content_type: "application/pdf",
+                size: 10,
+                download_url: "http://127.0.0.1:9/a",
+              },
+            ],
+          }),
+        ),
+      ]);
+      await makeWithDomain(mock.fetch).fetchInboundEmail("rcv-1");
+      expect(mock.calls.map((c) => c.url)).toEqual([
+        "https://api.resend.com/emails/receiving/rcv-1?html_format=cid",
+      ]);
+    });
+
+    it("the key is only ever in the Authorization header", async () => {
+      const mock = mockResend([json(200, received()), new TypeError(`leak ${API_KEY}`)]);
+      const provider = makeWithDomain(mock.fetch);
+      const results = [
+        await provider.fetchInboundEmail("rcv-1"),
+        await provider.fetchInboundEmail("rcv-2"),
+      ];
+      for (const call of mock.calls) expect(call.url).not.toContain(API_KEY);
+      expect(JSON.stringify(results)).not.toContain(API_KEY);
     });
   });
 

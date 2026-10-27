@@ -60,7 +60,7 @@ queued earlier is not delivered and is not lost), the reasons are logged once (c
 1. Whether Resend **preserves our `Message-ID`, `In-Reply-To` and `References`** sent as custom `headers` (the platform threads customer replies on them). If it rewrites or rejects `Message-ID`, sending must change before activation.
 2. That a **retry of a webhook carries the same `svix-id`** (Resend states it for its inbox events; the adapter uses the id as the replay and event key) and **is re-signed with a fresh timestamp** (follows from a minutes-long tolerance and hours-long retries; declared in `RESEND_REPLAY`).
 3. The exact **bounce `type` values**: the page shows `Permanent` and `Temporary`; the adapter treats ONLY exactly `Permanent` as a bounce (which suppresses the address) and ignores everything else, including `Transient`, `Undetermined` and a missing type.
-4. **Receiving mail** (`email.received` and the retrieve-received-email API): not documented well enough to build on. The adapter therefore ignores `email.received`, and `ensureAddress` returns `receiving_not_supported`, so no organization can be switched on for a channel that could send but never receive the customer's reply. Activation includes building and verifying inbound.
+4. **Receiving mail** is implemented in Phase F (see "Resend inbound mail" below) and held for review; what the documentation does not establish is listed there and is a sandbox check.
 5. Whether `tags` come back on every event as an object (the adapter cross-checks `send_id` when present and ignores it otherwise).
 6. A **lookup of a send by idempotency key**: none is documented, so none is declared (`lookupByKey: false`). An ambiguous send is resolved only by retrying with the same key within the 24-hour window; if the budget ends first it stays `UNKNOWN` for an operator.
 
@@ -70,9 +70,50 @@ queued earlier is not delivered and is not lost), the reasons are logged once (c
 
 1. In a Resend SANDBOX account: verify the sending domain (SPF, DKIM, DMARC) and create a webhook endpoint for `/api/email/inbound`; store the API key and signing secret in the deployment's secret store (never a file in the repository).
 2. Run the sandbox checks above (1 to 6) with real requests, record the results in `docs/email-provider-evidence-resend.md`, and fix any adapter assumption that fails.
-3. Implement and verify inbound (item 4) or decide that replies are handled elsewhere.
+3. Complete the inbound sandbox verification below (and build the held-mail review actions), or decide that replies are handled elsewhere.
 4. Only then set the adapter's readiness to `verified` with that evidence path, and set `EMAIL_PROVIDER=resend` and the credentials in staging first.
 5. Re-run `npm run email:check-config -- --production` for both roles and watch `/api/health/email` and the email alerts before real customers are reachable.
+
+### Resend inbound mail (Phase F): built, tested against a MOCK, held for review, not activated
+
+Inbound capability and outbound readiness are separate: the adapter's readiness stays `declared` (production refuses to SEND with it) and nothing here marks it verified.
+
+**Verified from Resend's documentation** (resend.com/docs/webhooks/emails/received, .../api-reference/emails/retrieve-received-email, .../dashboard/receiving/*):
+
+- Inbound mail arrives as an `email.received` webhook (same Svix signature as every other Resend event, same endpoint `/api/email/inbound`, same `svix-id` retry semantics). **The webhook carries metadata only** ("Webhooks do not include the email body, headers, or attachments") and must be followed by an API call: `GET https://api.resend.com/emails/receiving/{id}` with the Bearer key (`?html_format=cid` keeps inline images as `cid:` references instead of base64).
+- The webhook `data` has `email_id`, `created_at`, `from` (bare address), `to`, `cc`, `bcc`, `received_for`, `message_id`, `subject` and attachment metadata. The API response adds `text`, `html`, `headers` (an object keyed by lower-case header name, string values), `reply_to`, `authentication` (`spf`, `dkim`, `dmarc` VERDICTS: `pass`, `fail`, `gray`, `processing_failed`, `unknown`), `raw` (a signed download URL with an expiry) and attachments with `id`, `filename`, `content_type`, `content_disposition`, `content_id`, `size`.
+- `received_for` is "recipient addresses taken from the `for` clause of the `Received` headers". Attachments are retrieved through a separate API with a `download_url` valid for one hour.
+- Resend receives mail for any address at a domain with its MX record, or at the account's `<id>.resend.app` subdomain.
+
+**How the platform uses it** (`resend-webhook.ts`, `resend-inbound.ts`, `resend-provider.ts`; everything after the fetch is the existing pipeline):
+
+1. The signed `email.received` event is verified like any Resend event (raw body, constant-time, 300 s tolerance, size limit first). Only `email_id` is read from it, and only if it is made of the characters Resend ids use (it becomes a URL path segment). Nothing else in the notification (sender, recipients, organization fields) is trusted or used.
+2. The replay ledger is checked (`resend:<svix-id>`), then the message is fetched by that id. A response about any other id, or one that does not match the documented shape, is never believed.
+3. The response is normalized and handed to `ingestInboundEmail`: routing, customer and thread matching, per-organization limits, the held queue and the duplicate check are the platform's own and unchanged.
+4. Only then is the ledger entry written, so a message is never acknowledged before it is durably stored. A database failure is a 500 and Resend retries.
+
+**Routing.** The organization is decided by `received_for` and nothing else, resolved against the platform's own table of enabled, verified support addresses (exact match; at most five organizations per message, each with its own isolated copy). `to`, `cc`, `bcc`, `reply_to` and every header or metadata field are display data and never route. A message with no `received_for` (several recipients have no single `for` clause) is acknowledged and ignored (`fetch_unroutable`): an organization is never guessed. Unknown, disabled and unverified addresses are ignored (`unknown_recipient`). Plus-addressing is not interpreted (`help+tag@...` matches nothing); forwarded mail is whatever the headers say, never a source of routing.
+
+**Every Resend message is held for review, by design.** The platform's sender-authentication contract (`sender-auth.ts`) accepts only the DOMAIN that passed SPF or DKIM, and deliberately has no DMARC field, so the platform decides alignment itself. Resend documents verdicts, not domains, so `extractSenderAuth` reports `none` for every message (including `dmarc: pass`): the message lands in `email_held_messages` as `UNAUTHENTICATED_SENDER` and never becomes a customer, conversation or message. **The staff review actions for held mail (attach, create customer, discard) do not exist yet** (docs/email.md), so today a held message is stored and not actionable. Replace `extractSenderAuth` (the one place) when the sandbox shows where trustworthy domain evidence comes from.
+
+**Supported formats and limits.** Plain text (preferred) or HTML reduced to plain text in one linear pass (scripts, styles and markup dropped; never rendered); subject cut to 500 characters, body to the platform's bounds, at most 50 recipients, references and attachments; control characters removed; response bodies over 5 MB refused. Unsupported or hostile content never fails the webhook: it is cut or dropped.
+
+**Attachments: metadata only, deliberately.** The platform has no attachment storage and the documentation does not state the origin or authentication of `download_url`, so NOTHING is downloaded: not attachments, not `raw.download_url`, not any URL in the body. Name, type and size are cleaned and stored as metadata (the existing behaviour). Tests assert that the only request ever made is the documented fetch by id.
+
+**Idempotency and retries.** The provider message id `resend:<email id>` is unique per organization across stored and held mail, so the same message announced twice (two `svix-id`s) or delivered concurrently is stored once; the same `svix-id` is a duplicate by the ledger. Not available yet (404), our credential refused (401, 403), rate limited, a server error, a transport error or a redirect: the webhook answers 503, records nothing and Resend retries (its schedule runs about 27 hours). A 400, a malformed or oversized response, an unusable sender or an unroutable message is permanent: acknowledged, recorded as `IGNORED` (`fetch_malformed`, `fetch_too_large`, `fetch_rejected`, `fetch_unroutable`) and counted in `email_fetch_permanent_total`.
+
+**Bounce hygiene.** Unchanged and re-tested through this path: auto-replies, bulk and list mail, null return paths and failure reports (from the response's `headers`) are dropped by the platform's classification; a bounce-like inbound message never becomes a delivery receipt or a suppression; only a signed `email.bounced` event does.
+
+**Not verified in the documentation read, so NOT assumed (add to the sandbox checks below):** the shape of repeated headers inside `headers` (the response shows an object with string values; lists are tolerated, anything else is "unknown"); whether `received_for` is present for every ordinary message and how it behaves for several recipients, BCC and forwarding; that Resend's own `Received` header, not a sender-supplied one, supplies it; the maximum inbound message and attachment size; how Resend treats spam; whether `authentication` or any header carries the domains that passed SPF/DKIM; what `message_id` looks like (with or without angle brackets: both are accepted).
+
+**Sandbox verification (a separate, approved step; none is done):**
+
+1. Add the platform domain's MX record in a Resend SANDBOX account and register the webhook endpoint for `email.received` with its signing secret. Send real test messages from several mail providers.
+2. Record the real `email.received` payload and the real `GET /emails/receiving/{id}` response (redacted) in `docs/email-provider-evidence-resend.md`; compare every field used here.
+3. Check `received_for` for a single recipient, several recipients, BCC, forwarding, an alias and a plus-tag, and decide the routing rules from what it really contains.
+4. Find the real source of sender-domain evidence; then change `extractSenderAuth`, add tests with the real shapes, and build the held-mail review actions.
+5. Decide attachment storage (or keep metadata only) and, if downloading is wanted, document the URL origin and authentication first.
+6. Only then consider the readiness change in the activation steps above.
 
 ## What each declaration means, and the evidence it needs
 
