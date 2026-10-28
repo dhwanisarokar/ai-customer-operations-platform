@@ -1,8 +1,10 @@
 import { createLogger } from "@/lib/logger";
 import { metrics } from "@/server/observability/metrics";
 import { emailInboundRepository } from "@/server/repositories/email-inbound";
+import { emailInboundPendingRepository } from "@/server/repositories/email-inbound-pending";
 import type { DeliveryReceipt } from "./delivery-events";
-import { emailAvailable, getEmailProvider } from "./index";
+import { evidenceLevel } from "./sender-auth";
+import { assessInboundAcceptance, emailAvailable, getEmailProvider } from "./index";
 import { processDeliveryReceipt } from "./delivery-receipts";
 import { ingestInboundEmail, type InboundResult } from "./inbound";
 import { requiredLedgerRetentionDays } from "./replay-policy";
@@ -30,6 +32,11 @@ export type WebhookResponse = {
  *
  * HTTP semantics (what the provider does next): 2xx = done, do not retry (including duplicates, held and
  * ignored mail); 4xx = rejected, will not succeed on retry; 5xx = temporary, retry.
+ *
+ * A 2xx for `email.received` always means ONE of: already consumed (ledger), consumed now (ledger written after the message is
+ * durable), intentionally ignored (ledger, coded reason), or durably quarantined while the inbound gate is closed (`quarantined`,
+ * reconciled by `inbound-reconcile.ts`). Anything not durably recorded is a 5xx. Whether the provider retries a 5xx, and for how
+ * long, is its documentation's claim and has NOT been verified against the real provider.
  */
 export async function handleInboundWebhook(request: {
   headers: Record<string, string>;
@@ -63,41 +70,153 @@ export async function handleInboundWebhook(request: {
   if (verified.kind === "delivery")
     return handleDeliveryReceipt(verified.event, verified.replayKey);
 
+  // A notification that was already consumed is acknowledged whatever the gate says now (it is durably done).
   if (await emailInboundRepository.hasWebhookEvent(verified.replayKey)) {
+    metrics.increment("email_webhook_replayed_total", { kind: "inbound" });
     return { status: 200, body: { status: "duplicate" } };
   }
 
-  const email = await provider.fetchInboundEmail(verified.providerRef);
+  // Received mail is accepted in production only for a provider whose INBOUND behavior was verified (Phase H; sending being
+  // verified does not open this). The request is authentic, but nothing is fetched or ingested while the gate is closed. It is
+  // acknowledged ONLY after a pointer to it (the provider's email id, never content) is durably quarantined, so opening the gate
+  // later can process it (`inbound-reconcile.ts`). If that cannot be recorded the answer is a failure, never a success: the
+  // provider's retry is then the only copy. The check comes AFTER the signature, so an unsigned request still learns nothing.
+  const acceptance = assessInboundAcceptance();
+  if (acceptance && !acceptance.ok) {
+    log.warn({ reason: acceptance.reason }, "inbound email refused: inbound is not verified");
+    metrics.increment("email_inbound_refused_total", { reason: acceptance.reason });
+    return quarantine(verified.replayKey, verified.providerRef, acceptance.reason);
+  }
+
+  const processed = await processInbound(provider, verified.replayKey, verified.providerRef);
+  switch (processed.kind) {
+    case "unavailable":
+    case "deferred": // only with `deferLimits`, which the webhook never sets
+      return { status: 503, body: { status: "unavailable" } };
+    case "permanent":
+      return { status: 200, body: { status: "ignored" } };
+    case "done":
+      return {
+        status: 200,
+        body: {
+          status: processed.outcome.toLowerCase(),
+          results: processed.results.map((r) => r.status),
+        },
+      };
+  }
+}
+
+/** Upper bound on open quarantine rows. Beyond it nothing is recorded and the notification is NOT acknowledged. */
+export const QUARANTINE_MAX_OPEN = 5000;
+
+async function quarantine(
+  replayKey: string,
+  providerRef: string,
+  reason: string,
+): Promise<WebhookResponse> {
+  // A database failure here propagates (500): the notification is neither recorded nor acknowledged.
+  const result = await emailInboundPendingRepository.quarantine(
+    { replayKey, providerRef, reason },
+    QUARANTINE_MAX_OPEN,
+  );
+  if (result === "full") {
+    log.error(
+      "inbound quarantine is full: the notification was not recorded and is not acknowledged",
+    );
+    metrics.increment("email_inbound_quarantine_full_total");
+    return { status: 503, body: { status: "quarantine_full" } };
+  }
+  // A pointer that already ended is not "waiting": a reconciled one is a duplicate, a failed one is unrecoverable (acknowledged, a
+  // retry cannot help), and neither is claimed to be quarantined.
+  if (result === "reconciled") return { status: 200, body: { status: "duplicate" } };
+  if (result === "failed") return { status: 200, body: { status: "ignored" } };
+  metrics.increment("email_inbound_quarantined_total", { reason, result });
+  return { status: 200, body: { status: "quarantined" } };
+}
+
+export type ProcessedInbound =
+  | { kind: "unavailable" }
+  | { kind: "permanent"; reason: string }
+  | {
+      kind: "done";
+      outcome: "PROCESSED" | "HELD" | "DUPLICATE" | "IGNORED";
+      reason: string | null;
+      results: InboundResult[];
+    }
+  /** Nothing consumed, to be tried again later: ingestion dropped it only because of a volume limit (reconciler only). */
+  | { kind: "deferred"; reason: string };
+
+/** Ingestion drops for these reasons are a capacity decision, not a verdict on the message. */
+const DEFERRABLE_IGNORES = new Set<string>([
+  "rate_limited_organization",
+  "rate_limited_sender",
+  "held_limit",
+  "held_limit_reason",
+]);
+
+/**
+ * Fetch -> ingest -> remember, for one notification already verified AND admitted by the gate. Shared by the webhook and the
+ * reconciler, so a quarantined notification takes exactly the path a live one takes. Idempotent at every step: the ledger is
+ * written last, and a crash anywhere before it only means the next run repeats work that ingestion deduplicates by the provider
+ * message id (per organization). `deferLimits` (the reconciler) keeps a message that a volume limit would drop pending instead of
+ * consuming it, because a backlog is flushed in a burst that the limits were never meant for.
+ */
+export async function processInbound(
+  provider: NonNullable<ReturnType<typeof getEmailProvider>>,
+  replayKey: string,
+  providerRef: string,
+  options: { deferLimits?: boolean } = {},
+): Promise<ProcessedInbound> {
+  const email = await provider.fetchInboundEmail(providerRef);
   if (!email) {
-    // Not retrievable (yet, or any more). Ask for a retry; a message that never appears stops being retried
-    // by the provider's own limits.
+    // Not retrievable (yet, or any more), or the outcome is ambiguous. Nothing is recorded; the caller retries.
     log.warn("inbound email could not be fetched");
     metrics.increment("email_fetch_unavailable_total");
-    return { status: 503, body: { status: "unavailable" } };
+    return { kind: "unavailable" };
   }
 
   if ("permanent" in email) {
     // Authentic, but never ingestible: acknowledged (a retry cannot help), remembered, counted by reason only.
     metrics.increment("email_fetch_permanent_total", { reason: email.permanent });
-    await emailInboundRepository.recordWebhookEvent(
-      verified.replayKey,
-      "IGNORED",
-      `fetch_${email.permanent}`,
-    );
-    return { status: 200, body: { status: "ignored" } };
+    await recordConsumed(replayKey, "IGNORED", `fetch_${email.permanent}`);
+    return { kind: "permanent", reason: `fetch_${email.permanent}` };
   }
 
+  // Coarse evidence class of every fetched message (domains / provider verdicts only / none), so operators can see that sender
+  // evidence is unavailable without reading a message.
+  metrics.increment("email_sender_auth_evidence_total", {
+    evidence: evidenceLevel(email.senderAuth, email.authVerdicts),
+  });
   const results = await ingestInboundEmail(email);
   const summary = summarize(results);
-  await emailInboundRepository.recordWebhookEvent(
-    verified.replayKey,
-    summary.outcome,
-    summary.reason,
+  if (
+    options.deferLimits &&
+    summary.outcome === "IGNORED" &&
+    summary.reason !== null &&
+    DEFERRABLE_IGNORES.has(summary.reason)
+  ) {
+    return { kind: "deferred", reason: summary.reason };
+  }
+  await recordConsumed(replayKey, summary.outcome, summary.reason);
+  return { kind: "done", outcome: summary.outcome, reason: summary.reason, results };
+}
+
+/** The ledger entry, and the quarantine row of the same notification (if one exists) is finished with it. */
+async function recordConsumed(
+  replayKey: string,
+  outcome: "PROCESSED" | "HELD" | "DUPLICATE" | "IGNORED",
+  reason: string | null,
+): Promise<void> {
+  await emailInboundRepository.recordWebhookEvent(replayKey, outcome, reason);
+  // A fetch that can never succeed is a FAILED quarantine row; every other end (stored, held, duplicate, ignored by policy) is a
+  // reconciled one. The ledger entry above carries the same coded reason.
+  const failed = outcome === "IGNORED" && (reason?.startsWith("fetch_") ?? false);
+  await emailInboundPendingRepository.resolveByReplayKey(
+    replayKey,
+    failed ? "FAILED" : "RECONCILED",
+    reason ?? outcome.toLowerCase(),
+    new Date(),
   );
-  return {
-    status: 200,
-    body: { status: summary.outcome.toLowerCase(), results: results.map((r) => r.status) },
-  };
 }
 
 /**
@@ -111,6 +230,7 @@ async function handleDeliveryReceipt(
   replayKey: string,
 ): Promise<WebhookResponse> {
   if (await emailInboundRepository.hasWebhookEvent(replayKey)) {
+    metrics.increment("email_webhook_replayed_total", { kind: "delivery" });
     return { status: 200, body: { status: "duplicate" } };
   }
   const result = await processDeliveryReceipt(event);

@@ -21,6 +21,7 @@ import {
 } from "./resend-provider";
 import { requiredKeyRetentionMs, reconciliationMode } from "./outbound-state";
 import { Secret } from "./secret";
+import { metrics } from "../observability/metrics";
 
 const KEY = "11111111-2222-4333-8444-555555555555";
 const message = (over = {}) => sampleOutbound({ idempotencyKey: KEY, ...over });
@@ -378,11 +379,75 @@ describe("ResendEmailProvider: offline", () => {
       },
     );
 
-    it.each([400, 422, 410])("%i is permanent (a retry cannot help)", async (status) => {
-      const mock = mockResend([new Response("", { status })]);
+    it("422 (documented invalid_parameter / missing_required_*) is permanent: the request itself is wrong", async () => {
+      const mock = mockResend([errorReply(422, "invalid_parameter")]);
       expect(await makeWithDomain(mock.fetch).fetchInboundEmail("rcv-1")).toEqual({
         permanent: "rejected",
       });
+    });
+
+    it("403 email_above_quota (documented: over quota when received, not retryable) is permanent", async () => {
+      const mock = mockResend([errorReply(403, "email_above_quota")]);
+      expect(await makeWithDomain(mock.fetch).fetchInboundEmail("rcv-1")).toEqual({
+        permanent: "over_quota",
+      });
+    });
+
+    it.each([
+      ["403 invalid_permission (our key lacks the scope)", errorReply(403, "invalid_permission")],
+      ["403 suspended_api_key", errorReply(403, "suspended_api_key")],
+      ["403 without a readable error", new Response("<html>", { status: 403 })],
+      [
+        "401 restricted_api_key (a send-only key cannot receive)",
+        errorReply(401, "restricted_api_key"),
+      ],
+      [
+        "400 validation_error (Resend's answer to an invalid or deleted key)",
+        errorReply(400, "validation_error"),
+      ],
+      [
+        "409 resource_locked (documented: retry after a short delay)",
+        errorReply(409, "resource_locked"),
+      ],
+      ["410 (not documented)", new Response("", { status: 410 })],
+      ["405", errorReply(405, "method_not_allowed")],
+    ])(
+      "%s is NOT proven permanent: 'not now', so the mail is retried and never silently dropped",
+      async (_label, reply) => {
+        const mock = mockResend([reply]);
+        expect(await makeWithDomain(mock.fetch).fetchInboundEmail("rcv-1")).toBeNull();
+      },
+    );
+
+    it("counts every failed fetch by coarse kind, never by provider text", async () => {
+      metrics.reset();
+      const mock = mockResend([
+        errorReply(401, "restricted_api_key"),
+        errorReply(404, "not_found"),
+        errorReply(429, "rate_limit_exceeded"),
+        errorReply(500, "application_error"),
+        new Response("", { status: 302 }),
+        new TypeError("fetch failed"),
+        errorReply(403, "email_above_quota"),
+        errorReply(422, "invalid_parameter"),
+        errorReply(409, "resource_locked"),
+      ]);
+      const provider = makeWithDomain(mock.fetch);
+      for (let i = 0; i < 9; i++) await provider.fetchInboundEmail("rcv-1");
+      for (const kind of [
+        "credential",
+        "not_found",
+        "rate_limited",
+        "server",
+        "redirect",
+        "transport",
+        "over_quota",
+        "rejected",
+        "other",
+      ]) {
+        expect(metrics.total("email_fetch_failure_total", { kind })).toBe(1);
+      }
+      expect(JSON.stringify(metrics.snapshot())).not.toContain("provider text");
     });
 
     it("a transport error and a timeout are 'not now', and the call never throws", async () => {

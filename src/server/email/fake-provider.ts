@@ -101,6 +101,7 @@ export class FakeEmailProvider implements EmailProvider {
   sending: SendingCapabilities = sendingCapabilities();
   /** A test double is never "verified": production refuses it (see `provider-policy.ts`). */
   readonly readiness: ProviderReadiness = { status: "fake", evidence: null };
+  readonly inboundReadiness: ProviderReadiness = { status: "fake", evidence: null };
   /** The fake's clock (injectable, so lookup lag and late acceptance are deterministic). */
   now: () => Date = () => new Date();
   /** Eventual consistency: an accepted send is invisible to `findSendByKey` for this long after acceptance. */

@@ -9,7 +9,7 @@ import type {
 import type { EmailHeldClassification, EmailHeldStatus, Prisma } from "@/generated/prisma/client";
 import { createLogger } from "@/lib/logger";
 import type { OrganizationContext } from "@/server/auth/context";
-import { ConflictError, NotFoundError } from "@/server/errors";
+import { AppError, ConflictError, NotFoundError } from "@/server/errors";
 import { publishRecordedEvents, recordDomainEvent } from "@/server/events/outbox";
 import { toPage, type Page } from "@/server/http/pagination";
 import { metrics } from "@/server/observability/metrics";
@@ -187,7 +187,7 @@ function countReview(action: string, outcome: "applied" | "repeated") {
 }
 
 /** Records a classification (AWAITING_REVIEW or REVIEWED -> REVIEWED). Never creates or links anything. */
-export async function classifyHeldMessage(
+async function classifyHeldMessageUncounted(
   ctx: OrganizationContext,
   id: string,
   input: ClassifyHeldInput,
@@ -239,7 +239,7 @@ export async function classifyHeldMessage(
 }
 
 /** Rejects a message (AWAITING_REVIEW or REVIEWED -> REJECTED, terminal). Nothing is created; the message is kept as evidence. */
-export async function rejectHeldMessage(
+async function rejectHeldMessageUncounted(
   ctx: OrganizationContext,
   id: string,
   input: RejectHeldInput,
@@ -336,7 +336,7 @@ async function isSameConversion(
  * It never merges: a new customer is refused when the sender's address already belongs to a customer (the reviewer must then
  * link to that customer on purpose), and an archived customer is never written to.
  */
-export async function convertHeldMessage(
+async function convertHeldMessageUncounted(
   ctx: OrganizationContext,
   id: string,
   input: ConvertHeldInput,
@@ -593,3 +593,29 @@ export async function convertHeldMessage(
     repeated: false,
   };
 }
+
+/**
+ * Counts a refused request (a 4xx: not permitted, not found, conflict) or an unexpected failure by action, so operators can tell
+ * review and conversion problems from normal use. Labels are codes only; the successful outcomes are counted where they happen.
+ */
+async function counted<T>(action: string, work: () => Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } catch (error) {
+    metrics.increment("email_held_review_total", {
+      action,
+      outcome: error instanceof AppError ? "refused" : "error",
+    });
+    throw error;
+  }
+}
+
+export const classifyHeldMessage = (
+  ctx: OrganizationContext,
+  id: string,
+  input: ClassifyHeldInput,
+) => counted("classify", () => classifyHeldMessageUncounted(ctx, id, input));
+export const rejectHeldMessage = (ctx: OrganizationContext, id: string, input: RejectHeldInput) =>
+  counted("reject", () => rejectHeldMessageUncounted(ctx, id, input));
+export const convertHeldMessage = (ctx: OrganizationContext, id: string, input: ConvertHeldInput) =>
+  counted("convert", () => convertHeldMessageUncounted(ctx, id, input));

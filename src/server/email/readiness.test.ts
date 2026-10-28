@@ -235,7 +235,7 @@ describe("Resend: readiness never claims more than is true", () => {
     expect(getSendingProvider()).toBeNull(); // the capability policy refuses it: live delivery stays disabled
     expect(checkEmailReadiness()).toEqual({
       status: "degraded",
-      email: { config: "ready", sending: "unavailable", inbound: "accepting" },
+      email: { config: "ready", sending: "unavailable", inbound: "unverified" },
     });
   });
 

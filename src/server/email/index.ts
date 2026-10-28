@@ -3,7 +3,7 @@ import { createLogger } from "@/lib/logger";
 import { metrics } from "@/server/observability/metrics";
 import { FakeEmailProvider } from "./fake-provider";
 import { createResendProvider } from "./resend-provider";
-import { assessProvider } from "./provider-policy";
+import { assessInbound, assessProvider, type InboundAssessment } from "./provider-policy";
 import type { EmailProvider } from "./provider";
 
 const log = createLogger("email-provider");
@@ -64,6 +64,16 @@ export function getEmailPlatformDomain(): string | null {
 }
 
 /** Email can only be set up when both a provider and a platform domain are configured. */
+/**
+ * May RECEIVED mail be accepted in this environment (Phase H)? Separate from `getSendingProvider`: in production the provider's
+ * INBOUND readiness must be `verified` with evidence, whatever its sending readiness is. Null when no provider is configured.
+ */
+export function assessInboundAcceptance(): InboundAssessment | null {
+  const candidate = getEmailProvider();
+  if (!candidate) return null;
+  return assessInbound(candidate, { production: getServerEnv().NODE_ENV === "production" });
+}
+
 export function emailAvailable(): boolean {
   return getEmailProvider() !== null && getEmailPlatformDomain() !== null;
 }

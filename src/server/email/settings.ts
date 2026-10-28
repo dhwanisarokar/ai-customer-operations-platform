@@ -6,7 +6,12 @@ import type { OrganizationContext } from "@/server/auth/context";
 import { ConflictError, NotFoundError, ValidationError } from "@/server/errors";
 import { emailSettingsRepository } from "@/server/repositories/email-settings";
 import { buildSupportAddress, checkLocalPart, isSafeHeaderValue } from "./address";
-import { emailAvailable, getEmailPlatformDomain, getEmailProvider } from "./index";
+import {
+  assessInboundAcceptance,
+  emailAvailable,
+  getEmailPlatformDomain,
+  getEmailProvider,
+} from "./index";
 
 const log = createLogger("email");
 
@@ -163,6 +168,10 @@ export async function setEmailEnabled(
   if (!row) throw new NotFoundError("Choose an address first");
   if (enabled && !emailAvailable()) {
     throw new ConflictError("Email is not available on this platform yet");
+  }
+  // Turning an organization ON in production needs verified inbound: its customers' replies would otherwise go nowhere.
+  if (enabled && assessInboundAcceptance()?.ok === false) {
+    throw new ConflictError("Receiving email is not verified for production on this platform yet");
   }
   const applied = await emailSettingsRepository.setEnabled(organizationId, enabled);
   if (!applied) throw new ConflictError("Verify the address before turning email on");

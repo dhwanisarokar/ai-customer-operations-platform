@@ -880,6 +880,34 @@ model EmailWebhookEvent {
   @@map("email_webhook_events")
 }
 
+enum EmailPendingStatus {
+  PENDING
+  RECONCILED
+  FAILED
+}
+
+// A verified `email.received` notification that arrived while inbound processing was refused (the production inbound gate was
+// closed). It is a POINTER, not a message: the provider's opaque email id and the single-use notification key, nothing else (no
+// address, no subject, no body, no tenant: the recipient is only known after the fetch). It is never trusted as mail; a
+// reconciler fetches and ingests it through the normal pipeline once the gate is open. Not a replay-ledger entry: the ledger means
+// "consumed", this means "not yet processed".
+model EmailInboundPending {
+  id          String             @id @default(uuid()) @db.Uuid
+  replayKey   String             @unique
+  providerRef String
+  status      EmailPendingStatus @default(PENDING)
+  // Short machine code: why it was set aside ("inbound_not_verified"), then, once FAILED, why it ended ("fetch_over_quota", "expired").
+  reason      String
+  attempts    Int                @default(0)
+  // Reconciler lease and backoff: not claimable before this time.
+  leasedUntil DateTime?
+  createdAt   DateTime           @default(now())
+  resolvedAt  DateTime?
+
+  @@index([status, createdAt])
+  @@map("email_inbound_pending")
+}
+
 // An inbound email set aside for staff review. The body is bounded like a message and never rendered as HTML.
 model EmailHeldMessage {
   id                String          @id @default(uuid()) @db.Uuid

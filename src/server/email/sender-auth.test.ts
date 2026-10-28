@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { SCENARIOS, auth } from "../../../tests/helpers/email-auth";
 import { sampleInbound } from "../../../tests/helpers/email-provider-contract";
 import { normalizedInboundEmailSchema } from "./provider";
-import { evaluateSenderAuth, isAligned, senderAuthSchema } from "./sender-auth";
+import { evaluateSenderAuth, evidenceLevel, isAligned, senderAuthSchema } from "./sender-auth";
 
 describe("senderAuthSchema: ambiguous or non-contract results are rejected", () => {
   it.each([
@@ -117,5 +117,53 @@ describe("evaluateSenderAuth on realistic scenarios", () => {
       ["customer.test", "pass", true],
       ["customer.test", "fail", false],
     ]);
+  });
+});
+
+describe("evidenceLevel: missing evidence is told apart from failed authentication (information only)", () => {
+  const verdicts = { spf: "pass", dkim: "pass", dmarc: "pass" } as const;
+
+  it("domains reported by the adapter: the platform can judge alignment itself", () => {
+    expect(evidenceLevel(auth.aligned("customer.test"), undefined)).toBe("domains");
+    expect(evidenceLevel(auth.failedAll, undefined)).toBe("none");
+    expect(
+      evidenceLevel({ spf: auth.none.spf, dkim: [auth.fail("customer.test")] }, undefined),
+    ).toBe("domains");
+  });
+
+  it("verdicts without domains are INSUFFICIENT evidence, however good they read", () => {
+    expect(evidenceLevel(auth.none, verdicts)).toBe("provider_verdicts_only");
+    expect(evidenceLevel(auth.none, { spf: "fail", dkim: "fail", dmarc: "fail" })).toBe(
+      "provider_verdicts_only",
+    );
+  });
+
+  it("nothing reported at all is none", () => {
+    expect(evidenceLevel(auth.none, undefined)).toBe("none");
+  });
+
+  it("provider verdicts never change the platform judgement: no domain, no authentication", () => {
+    const withVerdicts = normalizedInboundEmailSchema.parse(
+      sampleInbound({ senderAuth: auth.none, authVerdicts: verdicts }),
+    );
+    expect(withVerdicts.authVerdicts).toEqual(verdicts);
+    expect(evaluateSenderAuth("eve@customer.test", withVerdicts.senderAuth).authenticated).toBe(
+      false,
+    );
+  });
+
+  it("the verdict set is closed: anything else is rejected by the schema", () => {
+    expect(() =>
+      normalizedInboundEmailSchema.parse(
+        sampleInbound({ authVerdicts: { spf: "yes", dkim: "pass", dmarc: "pass" } as never }),
+      ),
+    ).toThrow();
+    expect(() =>
+      normalizedInboundEmailSchema.parse(
+        sampleInbound({
+          authVerdicts: { spf: "pass", dkim: "pass", dmarc: "pass", domain: "x.test" } as never,
+        }),
+      ),
+    ).toThrow();
   });
 });

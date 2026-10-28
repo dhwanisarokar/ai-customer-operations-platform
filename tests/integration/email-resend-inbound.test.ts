@@ -492,7 +492,16 @@ describeDb("Resend inbound email in the full pipeline (mocked API only)", () => 
         }),
         "too_large",
       ],
-      ["a rejected request (400)", errorReply(400, "validation_error"), "rejected"],
+      [
+        "a rejected request (422 invalid_parameter)",
+        errorReply(422, "invalid_parameter"),
+        "rejected",
+      ],
+      [
+        "a message that was over the account's quota when received (403 email_above_quota)",
+        errorReply(403, "email_above_quota"),
+        "over_quota",
+      ],
     ])("%s", async (_label, reply, reason) => {
       mock = mockResend([reply]);
       const res = await post(notification("rcv-x", "msg_perm"));

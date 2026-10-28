@@ -36,7 +36,7 @@ import {
 import { classifyInbound } from "./inbound-classification";
 import { getEmailPlatformDomain } from "./index";
 import { normalizedInboundEmailSchema, type NormalizedInboundEmail } from "./provider";
-import { evaluateSenderAuth } from "./sender-auth";
+import { evaluateSenderAuth, evidenceLevel } from "./sender-auth";
 
 const log = createLogger("email-inbound");
 
@@ -344,6 +344,13 @@ async function storeInTransaction(
   const ccAddresses = cleanAddressList(email.cc);
 
   const auth = evaluateSenderAuth(from, email.senderAuth);
+  // What the stored detail adds to the platform's own judgement: how much evidence there was and, when the provider gave only
+  // verdicts, those verdicts (for the reviewer; nothing decides by them).
+  const authDetail = {
+    ...auth.detail,
+    evidence: evidenceLevel(email.senderAuth, email.authVerdicts),
+    ...(email.authVerdicts ? { providerVerdicts: email.authVerdicts } : {}),
+  };
 
   const hold = async (reason: EmailHoldReason): Promise<Held> => {
     if (
@@ -374,7 +381,7 @@ async function storeInTransaction(
         body,
         spf: auth.spf,
         dkim: auth.dkim,
-        authDetail: auth.detail,
+        authDetail: authDetail,
         attachments,
         receivedAt: email.receivedAt,
       },
@@ -494,7 +501,7 @@ async function storeInTransaction(
       subject,
       spf: auth.spf,
       dkim: auth.dkim,
-      authDetail: auth.detail,
+      authDetail: authDetail,
       attachments,
       receivedAt: email.receivedAt,
     },

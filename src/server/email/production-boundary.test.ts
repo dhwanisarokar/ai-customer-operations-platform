@@ -88,6 +88,20 @@ describe("a real provider cannot be selected", () => {
     // Usable only while developing (declared), so tests and sandboxes can exercise it.
     expect(assessProvider(resend, { production: false }).ok).toBe(true);
   });
+
+  it("the Resend adapter can NEVER receive in production until INBOUND is verified, whatever its sending readiness is", async () => {
+    const { ResendEmailProvider } = await import("./resend-provider");
+    const { Secret } = await import("./secret");
+    const { assessInbound } = await import("./provider-policy");
+    const resend = new ResendEmailProvider({ apiKey: new Secret("re_test_key_123456") });
+    expect(resend.inboundReadiness).toEqual({ status: "declared", evidence: null });
+    expect(assessInbound(resend, { production: true })).toEqual({
+      ok: false,
+      reason: "inbound_not_verified",
+    });
+    expect(assessInbound(resend, { production: false }).ok).toBe(true);
+    expect(new FakeEmailProvider("s").inboundReadiness).toEqual({ status: "fake", evidence: null });
+  });
 });
 
 describe("nothing is marked verified without evidence", () => {

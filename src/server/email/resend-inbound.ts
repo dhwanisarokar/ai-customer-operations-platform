@@ -10,6 +10,7 @@ import {
   type InboundSignals,
   type NormalizedInboundEmail,
 } from "./provider";
+import { PROVIDER_VERDICTS, type ProviderVerdict, type ProviderVerdicts } from "./sender-auth";
 
 /**
  * Resend inbound -> the platform's `NormalizedInboundEmail` (Phase F). Pure: no network, no database, no secrets.
@@ -60,6 +61,8 @@ const received = z.object({
   message_id: z.string().nullable().optional(),
   created_at: z.string().min(1).max(64),
   attachments: z.array(attachment).nullable().optional(),
+  // Verdicts only (documented): read by `extractProviderVerdicts` and by nothing that decides.
+  authentication: z.unknown().optional(),
 });
 
 /** `Name <a@b>` or `a@b` -> the normalized bare address, or null when it is not one plain address. */
@@ -142,6 +145,25 @@ export function extractSignals(
  */
 export function extractSenderAuth(): NormalizedInboundEmail["senderAuth"] {
   return { spf: { result: "none", domain: null }, dkim: [] };
+}
+
+/**
+ * Resend's documented `authentication` object (`spf`, `dkim`, `dmarc`, each a verdict string) reduced to the closed set the platform
+ * stores. Pure and total: a missing object or entry is "absent", anything outside the documented values (or not a string) is
+ * "unrecognized". It is NOT sender evidence (no domain), and nothing may use it to authenticate a sender.
+ */
+export function extractProviderVerdicts(raw: unknown): ProviderVerdicts {
+  const object = typeof raw === "object" && raw !== null ? (raw as Record<string, unknown>) : {};
+  const one = (value: unknown): ProviderVerdict => {
+    if (value === undefined || value === null) return "absent";
+    return typeof value === "string" &&
+      (PROVIDER_VERDICTS as readonly string[]).includes(value) &&
+      value !== "absent" &&
+      value !== "unrecognized"
+      ? (value as ProviderVerdict)
+      : "unrecognized";
+  };
+  return { spf: one(object.spf), dkim: one(object.dkim), dmarc: one(object.dmarc) };
 }
 
 const ENTITIES: Record<string, string> = {
@@ -296,6 +318,7 @@ export function normalizeReceivedEmail(raw: unknown, requestedId: string): Inbou
     automated: false,
     signals: extractSignals(headers),
     senderAuth: extractSenderAuth(),
+    authVerdicts: extractProviderVerdicts(email.authentication),
     attachments: (email.attachments ?? []).slice(0, MAX_INBOUND_ATTACHMENTS).map((item) => ({
       filename: cut(oneLine(item.filename ?? ""), 255),
       contentType: cut(oneLine(item.content_type ?? ""), 200),

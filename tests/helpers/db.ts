@@ -27,7 +27,7 @@ export async function resetDatabase() {
   // Truncating the roots cascades to every tenant-owned table. The email replay ledger and the worker heartbeat are global (they have no
   // organization), so it is listed explicitly.
   await getDb().$executeRawUnsafe(
-    `TRUNCATE TABLE "organizations", "users", "email_webhook_events", "worker_heartbeats" RESTART IDENTITY CASCADE`,
+    `TRUNCATE TABLE "organizations", "users", "email_webhook_events", "email_inbound_pending", "worker_heartbeats" RESTART IDENTITY CASCADE`,
   );
 }
 

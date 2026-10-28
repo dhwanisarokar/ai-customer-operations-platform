@@ -2,7 +2,7 @@ import { z } from "zod";
 import { MAX_ADDRESS_LENGTH } from "./address";
 import type { DeliveryReceipt } from "./delivery-events";
 import type { ReplayPolicy } from "./replay-policy";
-import { senderAuthSchema } from "./sender-auth";
+import { providerVerdictsSchema, senderAuthSchema } from "./sender-auth";
 
 /**
  * The narrow boundary between the platform and an email provider (Mailgun, Resend, ...). Conversation
@@ -89,6 +89,8 @@ export const normalizedInboundEmailSchema = z.object({
    * adapter reports facts; the platform decides whether they authenticate the From address (alignment).
    */
   senderAuth: senderAuthSchema,
+  /** The provider's own verdicts when it gives no domains: shown to the reviewer, never used to authenticate (see sender-auth.ts). */
+  authVerdicts: providerVerdictsSchema.optional(),
   attachments: z
     .array(
       z.object({
@@ -105,7 +107,7 @@ export type NormalizedInboundEmail = z.infer<typeof normalizedInboundEmailSchema
 export type InboundFetchResult =
   | NormalizedInboundEmail
   | null
-  | { permanent: "malformed" | "too_large" | "unroutable" | "rejected" };
+  | { permanent: "malformed" | "too_large" | "unroutable" | "rejected" | "over_quota" };
 
 /** The result of verifying a webhook request. `replayKey` must be remembered by the caller (single use). */
 export type VerifiedWebhook =
@@ -214,8 +216,15 @@ export interface EmailProvider {
   /** What this provider promises about duplicate sends; drives the ambiguous-outcome policy. */
   readonly sending: SendingCapabilities;
 
-  /** Whether those promises were verified against the real provider (see docs/email-provider-readiness.md). */
+  /** Whether those promises were verified against the real provider (see docs/email-provider-readiness.md). SENDING only. */
   readonly readiness: ProviderReadiness;
+
+  /**
+   * Whether RECEIVING (the `email.received` notification, the message fetch, recipient routing and the sender evidence) was
+   * verified against the real provider. Deliberately separate from `readiness`: a verified outbound path says nothing about
+   * inbound (Phase H). Production refuses inbound mail until this is `verified` with evidence (`assessInbound`).
+   */
+  readonly inboundReadiness: ProviderReadiness;
 
   /**
    * Makes sure mail for `address` (on the platform domain) is received by the platform and can be sent

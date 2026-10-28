@@ -3,6 +3,7 @@ import { FakeEmailProvider, NO_SENDING_GUARANTEES, sendingCapabilities } from ".
 import { requiredKeyRetentionMs } from "./outbound-state";
 import {
   MIN_LOOKUP_RETENTION_AFTER_SETTLE_MS,
+  assessInbound,
   assessProvider,
   capabilityProblems,
 } from "./provider-policy";
@@ -168,5 +169,64 @@ describe("assessProvider: unsafe configurations are refused, never downgraded", 
         prod,
       ),
     ).toMatchObject({ ok: false });
+  });
+});
+
+describe("assessInbound: receiving has its OWN gate (Phase H); verified sending does not open it", () => {
+  const inbound = (
+    inboundReadiness: ProviderReadiness,
+    name = "acme-mail",
+  ): Pick<EmailProvider, "name" | "inboundReadiness"> => ({ name, inboundReadiness });
+
+  it("outside production anything configured may receive", () => {
+    expect(
+      assessInbound(inbound({ status: "declared", evidence: null }), { production: false }),
+    ).toEqual({ ok: true, readiness: "declared" });
+    expect(
+      assessInbound(inbound({ status: "fake", evidence: null }, "fake"), { production: false }),
+    ).toMatchObject({ ok: true });
+  });
+
+  it("in production the fake never receives, and declared is not enough", () => {
+    expect(
+      assessInbound(inbound({ status: "fake", evidence: null }, "fake"), { production: true }),
+    ).toEqual({ ok: false, reason: "fake_in_production" });
+    expect(
+      assessInbound(inbound({ status: "declared", evidence: null }), { production: true }),
+    ).toEqual({ ok: false, reason: "inbound_not_verified" });
+    expect(
+      assessInbound(inbound({ status: "declared", evidence: "docs/x.md" }), { production: true }),
+    ).toEqual({ ok: false, reason: "inbound_not_verified" });
+  });
+
+  it("verified without evidence (empty or blank) is refused; with evidence it is accepted", () => {
+    expect(
+      assessInbound(inbound({ status: "verified", evidence: "" }), { production: true }),
+    ).toEqual({ ok: false, reason: "inbound_not_verified" });
+    expect(
+      assessInbound(inbound({ status: "verified", evidence: "   " }), { production: true }),
+    ).toEqual({ ok: false, reason: "inbound_not_verified" });
+    expect(
+      assessInbound(
+        inbound({ status: "verified", evidence: "docs/email-provider-evidence-resend.md" }),
+        {
+          production: true,
+        },
+      ),
+    ).toEqual({ ok: true, readiness: "verified" });
+  });
+
+  it("the two gates are independent: a provider verified for SENDING is still refused for receiving", () => {
+    const both = {
+      name: "acme-mail",
+      sending: sendingCapabilities(),
+      readiness: { status: "verified", evidence: "docs/outbound.md" } as ProviderReadiness,
+      inboundReadiness: { status: "declared", evidence: null } as ProviderReadiness,
+    };
+    expect(assessProvider(both, { production: true })).toMatchObject({ ok: true });
+    expect(assessInbound(both, { production: true })).toEqual({
+      ok: false,
+      reason: "inbound_not_verified",
+    });
   });
 });

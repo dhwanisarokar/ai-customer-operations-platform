@@ -65,7 +65,7 @@ is confirmed, do not map a bare verdict to `pass` with a guessed domain: report 
 
 ## 4b. Fetching inbound mail: three answers (Phase F)
 
-`fetchInboundEmail(ref)` returns the message, `null` (not retrievable NOW: the webhook is answered 503 and the provider retries; use it for not-yet-available, rate limits, outages, a refused credential, transport errors) or `{ permanent: "malformed" | "too_large" | "unroutable" | "rejected" }` (it can never be ingested: acknowledged, recorded as ignored with the reason, never retried). Throwing is a bug (500, retried). The reference comes from the VERIFIED notification only, is validated before it becomes part of a URL, and no URL found in a response is ever requested.
+`fetchInboundEmail(ref)` returns the message, `null` (not retrievable NOW: the webhook is answered 503 and the provider retries; use it for EVERYTHING that is not proven permanent: not-yet-available, rate limits, outages, a refused or restricted credential, an ambiguous 4xx, transport errors) or `{ permanent: "malformed" | "too_large" | "unroutable" | "rejected" | "over_quota" }` (it can never be ingested: acknowledged, recorded as ignored with the reason, never retried). Throwing is a bug (500, retried). The reference comes from the VERIFIED notification only, is validated before it becomes part of a URL, and no URL found in a response is ever requested.
 
 ## 5. Automated mail and loops (`automated`, `signals`)
 

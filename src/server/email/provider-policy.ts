@@ -88,6 +88,33 @@ export type ProviderAssessment =
     }
   | { ok: false; reasons: ProviderRejection[] };
 
+export type InboundRejection = "fake_in_production" | "inbound_not_verified";
+
+export type InboundAssessment =
+  | { ok: true; readiness: EmailProvider["inboundReadiness"]["status"] }
+  | { ok: false; reason: InboundRejection };
+
+/**
+ * Decides whether `provider` may RECEIVE mail in this environment (Phase H). The same rule as for sending, on its own
+ * declaration: outside production anything configured works; in production the provider's INBOUND readiness must be `verified`
+ * with a pointer to evidence. Sending being verified proves nothing about receiving, so neither gate opens the other.
+ */
+export function assessInbound(
+  provider: Pick<EmailProvider, "name" | "inboundReadiness">,
+  environment: { production: boolean },
+): InboundAssessment {
+  const readiness = provider.inboundReadiness;
+  if (environment.production) {
+    if (readiness.status === "fake" || provider.name === "fake") {
+      return { ok: false, reason: "fake_in_production" };
+    }
+    if (readiness.status !== "verified" || !readiness.evidence?.trim()) {
+      return { ok: false, reason: "inbound_not_verified" };
+    }
+  }
+  return { ok: true, readiness: readiness.status };
+}
+
 /** Decides whether `provider` may send mail in this environment. */
 export function assessProvider(
   provider: Pick<EmailProvider, "name" | "sending" | "readiness">,

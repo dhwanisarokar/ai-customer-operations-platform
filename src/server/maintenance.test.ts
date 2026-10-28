@@ -7,6 +7,7 @@ const quiet: Gauges = {
   heldOpen: [],
   droppedLastHour: [],
   webhookEventRows: 0,
+  inboundPending: { pending: 0, failed: 0, oldestAgeSeconds: 0 },
   outboundEmail: {
     due: 0,
     oldestDueAgeSeconds: 0,

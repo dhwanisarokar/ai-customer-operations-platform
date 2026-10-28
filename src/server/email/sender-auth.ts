@@ -54,6 +54,47 @@ export const senderAuthSchema = z
   .strict();
 export type SenderAuth = z.infer<typeof senderAuthSchema>;
 
+/**
+ * What a provider says about a check WITHOUT telling us which domain it passed for (Resend: `authentication.spf|dkim|dmarc`).
+ * INFORMATION FOR THE REVIEWER, never evidence: nothing in `evaluateSenderAuth` reads it, so it cannot authenticate anyone.
+ * The values are a closed set (anything else is `unrecognized`, a missing entry `absent`), so no provider text is ever stored.
+ */
+export const PROVIDER_VERDICTS = [
+  "pass",
+  "fail",
+  "gray",
+  "processing_failed",
+  "unknown",
+  "absent",
+  "unrecognized",
+] as const;
+export type ProviderVerdict = (typeof PROVIDER_VERDICTS)[number];
+export const providerVerdictsSchema = z
+  .object({
+    spf: z.enum(PROVIDER_VERDICTS),
+    dkim: z.enum(PROVIDER_VERDICTS),
+    dmarc: z.enum(PROVIDER_VERDICTS),
+  })
+  .strict();
+export type ProviderVerdicts = z.infer<typeof providerVerdictsSchema>;
+
+/**
+ * How much the sender evidence is worth, for the reviewer and the metrics (it never changes the decision):
+ *  - "domains": the adapter reported the domains the checks ran for, so the platform could judge alignment itself;
+ *  - "provider_verdicts_only": only the provider's verdicts exist, with no domain: INSUFFICIENT evidence (not a failure);
+ *  - "none": nothing was reported at all.
+ */
+export type EvidenceLevel = "domains" | "provider_verdicts_only" | "none";
+
+export function evidenceLevel(
+  auth: SenderAuth,
+  verdicts: ProviderVerdicts | undefined,
+): EvidenceLevel {
+  if (auth.spf.domain !== null || auth.dkim.some((entry) => entry.domain !== null))
+    return "domains";
+  return verdicts ? "provider_verdicts_only" : "none";
+}
+
 /** The verdict the platform stores and judges by: aligned pass, any other outcome, or nothing. */
 export type Verdict = "pass" | "fail" | "none";
 

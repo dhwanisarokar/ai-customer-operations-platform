@@ -1,7 +1,12 @@
 import { createLogger } from "@/lib/logger";
 import { reconcileOutbox, purgePublishedOutbox } from "@/server/events/outbox";
 import { INBOUND_LIMITS } from "@/server/email/inbound";
-import { purgeExpiredWebhookEvents } from "@/server/email/inbound-webhook";
+import {
+  purgeExpiredWebhookEvents,
+  WEBHOOK_EVENT_RETENTION_DAYS,
+} from "@/server/email/inbound-webhook";
+import { reconcilePendingInbound, type ReconcileResult } from "@/server/email/inbound-reconcile";
+import { emailInboundPendingRepository } from "@/server/repositories/email-inbound-pending";
 import { reconcileOutboundEmail } from "@/server/email/outbound";
 import { expireHeldMessages } from "@/server/email/retention";
 import { outboundEmailRepository } from "@/server/repositories/outbound-email";
@@ -50,6 +55,11 @@ export const ALERT_THRESHOLDS = {
   // NEW in 9.4 (explicit): many sends due at once means the worker cannot keep up even if none is old yet. Ordinary
   // retries waiting for their scheduled time are never counted.
   outboundDueBacklogWarn: 50,
+  // Inbound notifications set aside while the inbound gate was closed. Open rows are mail the platform has not processed: with the
+  // gate deliberately closed they are expected, but they must never be forgotten (the provider's own retention is unverified).
+  inboundPendingOldestWarnSeconds: 60 * 60,
+  inboundPendingOldestCriticalSeconds: 24 * 3600,
+  inboundPendingBacklogWarn: 100,
 } as const;
 
 export type Gauges = {
@@ -57,6 +67,8 @@ export type Gauges = {
   heldOpen: { organizationId: string; reason: string; count: number }[];
   droppedLastHour: { reason: string; count: number }[];
   webhookEventRows: number;
+  /** Authentic inbound notifications quarantined (not yet processed) and those that ended unrecoverable in the last day. */
+  inboundPending: { pending: number; failed: number; oldestAgeSeconds: number };
   outboundEmail: {
     due: number;
     oldestDueAgeSeconds: number;
@@ -76,16 +88,18 @@ export type Alert = {
 };
 
 export async function collectGauges(now: Date = new Date()): Promise<Gauges> {
-  const [outbox, held, dropped, rows, outboundEmail] = await Promise.all([
+  const [outbox, held, dropped, rows, outboundEmail, inboundPending] = await Promise.all([
     domainEventOutboxRepository.stats(now),
     emailInboundRepository.openHeldByOrganization(),
     emailInboundRepository.ignoredReasonsSince(new Date(now.getTime() - 3600_000)),
     emailInboundRepository.countWebhookEvents(),
     outboundEmailRepository.stats(now),
+    emailInboundPendingRepository.stats(now),
   ]);
   return {
     outbox,
     outboundEmail,
+    inboundPending,
     heldOpen: held.map((row) => ({
       organizationId: row.organizationId,
       reason: row.reason.toLowerCase(),
@@ -104,6 +118,9 @@ export function publishGauges(gauges: Gauges): void {
   metrics.gauge("domain_event_outbox_oldest_age_seconds", gauges.outbox.oldestAgeSeconds);
   metrics.gauge("domain_event_outbox_max_attempts", gauges.outbox.maxAttempts);
   metrics.gauge("email_webhook_events_rows", gauges.webhookEventRows);
+  metrics.gauge("email_inbound_pending", gauges.inboundPending.pending);
+  metrics.gauge("email_inbound_pending_oldest_age_seconds", gauges.inboundPending.oldestAgeSeconds);
+  metrics.gauge("email_inbound_pending_failed_last_day", gauges.inboundPending.failed);
   metrics.gauge("email_outbound_due", gauges.outboundEmail.due);
   metrics.gauge("email_outbound_oldest_due_age_seconds", gauges.outboundEmail.oldestDueAgeSeconds);
   metrics.gauge("email_outbound_unknown", gauges.outboundEmail.unknown);
@@ -204,6 +221,45 @@ export function evaluateAlerts(gauges: Gauges): Alert[] {
     });
   }
 
+  const pendingAge = gauges.inboundPending.oldestAgeSeconds;
+  if (pendingAge >= t.inboundPendingOldestCriticalSeconds) {
+    alerts.push({
+      name: "email_inbound_pending_stale",
+      severity: "critical",
+      message:
+        "Inbound email notifications have waited a day unprocessed (the inbound gate is closed or reconciliation is failing); the provider may stop serving them",
+      value: pendingAge,
+      threshold: t.inboundPendingOldestCriticalSeconds,
+    });
+  } else if (pendingAge >= t.inboundPendingOldestWarnSeconds) {
+    alerts.push({
+      name: "email_inbound_pending_waiting",
+      severity: "warn",
+      message: "Inbound email notifications are waiting to be processed",
+      value: pendingAge,
+      threshold: t.inboundPendingOldestWarnSeconds,
+    });
+  }
+  if (gauges.inboundPending.pending >= t.inboundPendingBacklogWarn) {
+    alerts.push({
+      name: "email_inbound_pending_backlog",
+      severity: "warn",
+      message: "Many inbound email notifications are waiting to be processed",
+      value: gauges.inboundPending.pending,
+      threshold: t.inboundPendingBacklogWarn,
+    });
+  }
+  if (gauges.inboundPending.failed > 0) {
+    alerts.push({
+      name: "email_inbound_reconcile_failed",
+      severity: "critical",
+      message:
+        "Quarantined inbound email could not be recovered in the last day (the provider no longer serves it): mail was lost",
+      value: gauges.inboundPending.failed,
+      threshold: 1,
+    });
+  }
+
   for (const row of gauges.heldOpen) {
     const cap =
       INBOUND_LIMITS.openHeldByReason[
@@ -255,7 +311,13 @@ export function evaluateAlerts(gauges: Gauges): Alert[] {
 export type MaintenanceResult = {
   outbox: { claimed: number; published: number; failed: number };
   outboundEmail: { recovered: number; wokenUp: number };
-  purged: { webhookEvents: number; outboxEvents: number; heldEmails: number } | null;
+  inboundReconcile: ReconcileResult;
+  purged: {
+    webhookEvents: number;
+    outboxEvents: number;
+    heldEmails: number;
+    pendingInbound: number;
+  } | null;
   alerts: Alert[];
 };
 
@@ -267,11 +329,17 @@ export async function runMaintenance(
   const outbox = await reconcileOutbox({ now });
   // Outbound email: resolve attempts whose worker died and re-create lost wake-ups (see email/outbound.ts).
   const outboundEmail = await reconcileOutboundEmail({ now: () => now });
+  // Quarantined inbound notifications: processed only while the inbound gate admits mail (a closed gate is a no-op here).
+  const inboundReconcile = await reconcilePendingInbound({ now });
   const purged = options.purge
     ? {
         webhookEvents: await purgeExpiredWebhookEvents({ now }),
         outboxEvents: await purgePublishedOutbox({ now }),
         heldEmails: await expireHeldMessages({ now }),
+        // Only RESOLVED rows, and as late as the replay ledger entries: an open row is never deleted.
+        pendingInbound: await emailInboundPendingRepository.deleteResolvedBefore(
+          new Date(now.getTime() - WEBHOOK_EVENT_RETENTION_DAYS * 24 * 3600_000),
+        ),
       }
     : null;
   const gauges = await collectGauges(now);
@@ -285,7 +353,7 @@ export async function runMaintenance(
   }
   // Last, so the heartbeat means "a whole pass completed".
   await workerHeartbeatRepository.recordSuccess(MAINTENANCE_HEARTBEAT, now);
-  return { outbox, outboundEmail, purged, alerts };
+  return { outbox, outboundEmail, inboundReconcile, purged, alerts };
 }
 
 /**

@@ -1,3 +1,4 @@
+import { metrics } from "@/server/observability/metrics";
 import { assertSafeHeaderValue } from "./address";
 import type { Secret } from "./secret";
 import { Secret as SecretValue } from "./secret";
@@ -65,6 +66,12 @@ export const RESEND_SENDING: SendingCapabilities = {
 };
 
 export const RESEND_READINESS: ProviderReadiness = { status: "declared", evidence: null };
+/**
+ * Inbound is a SEPARATE claim from sending (Phase H). Nothing about receiving was observed against the real Resend: the contract in
+ * `resend-inbound.ts` comes from documentation only. It becomes `verified` only with the recorded sandbox evidence
+ * (docs/email-inbound-sandbox-verification.md), never because tests pass.
+ */
+export const RESEND_INBOUND_READINESS: ProviderReadiness = { status: "declared", evidence: null };
 
 const PROVIDER_ID = /^[A-Za-z0-9_-]{1,256}$/;
 const TAG_VALUE = /^[A-Za-z0-9_-]{1,256}$/;
@@ -73,6 +80,16 @@ const TAG_VALUE = /^[A-Za-z0-9_-]{1,256}$/;
 function formatFrom(address: string, name: string): string {
   const quoted = name.replace(/["\\]/g, "\\$&");
   return `"${quoted}" <${address}>`;
+}
+
+/** Coarse, low-cardinality class of a failed fetch (never provider text): what an operator needs to tell a key problem from an outage. */
+function fetchFailureKind(status: number): string {
+  if (status === 401 || status === 403) return "credential";
+  if (status === 404) return "not_found";
+  if (status === 429) return "rate_limited";
+  if (status >= 500) return "server";
+  if (status >= 300 && status < 400) return "redirect";
+  return "other";
 }
 
 async function readBounded(response: Response, max: number): Promise<string | null> {
@@ -161,6 +178,7 @@ export class ResendEmailProvider implements EmailProvider {
   readonly replay = RESEND_REPLAY;
   readonly sending: SendingCapabilities = RESEND_SENDING;
   readonly readiness: ProviderReadiness = RESEND_READINESS;
+  readonly inboundReadiness: ProviderReadiness = RESEND_INBOUND_READINESS;
 
   readonly #apiKey: Secret;
   readonly #webhookKey: Buffer | null;
@@ -203,10 +221,15 @@ export class ResendEmailProvider implements EmailProvider {
    * Fetches a received message by the id the VERIFIED webhook named (`GET /emails/receiving/{id}?html_format=cid`, Bearer key,
    * never a URL taken from a payload) and normalizes it (`resend-inbound.ts`). Classification of the outcome:
    *   - the message: ingested by the platform's own pipeline;
-   *   - `null` ("not now", the provider retries): 404 (not available yet), 401/403 (our credential refused), 429, 5xx, a transport
-   *     error or timeout, a redirect;
-   *   - `{ permanent }`: any other 4xx, an answer that is not a message (or names another id), an oversized answer, a message with
-   *     nobody it was received for.
+   *   - `null` ("not now", the provider retries): EVERY status that is not proven permanent: 404, 401, 403, 429, 5xx, a redirect, a
+   *     transport error or timeout, and also 400 and 409. (Resend documents a 400 `validation_error` for an invalid or deleted API
+   *     key on every non-sending endpoint, and 409 `resource_locked` as "retry after a short delay": acknowledging either as
+   *     permanent would silently lose mail after a key rotation. The id was validated locally, so a 400 is far more likely our
+   *     credential than the request.) Every failure is counted by kind in `email_fetch_failure_total`;
+   *   - `{ permanent }`: 422 (documented `invalid_parameter` / `missing_required_*`: the request itself is wrong), 403
+   *     `email_above_quota` (documented: "the received email's content can't be retrieved because it was over quota when received",
+   *     not retryable), an answer that is not a message (or names another id), an oversized answer, a message with nobody it was
+   *     received for. Resend documents that receiving needs a FULL-ACCESS key (a send-only key is a 401 `restricted_api_key`).
    * No URL in the response (`raw.download_url`, attachment URLs) is ever requested. Never throws.
    */
   async fetchInboundEmail(providerRef: string): Promise<InboundFetchResult> {
@@ -233,11 +256,18 @@ export class ResendEmailProvider implements EmailProvider {
         }
         return normalizeReceivedEmail(json, providerRef);
       }
-      if (status === 404 || status === 401 || status === 403 || status === 429 || status >= 500)
-        return null;
-      if (status >= 300 && status < 400) return null;
-      return { permanent: "rejected" };
+      if (status === 403 && errorName(await readBounded(response, 4096)) === "email_above_quota") {
+        metrics.increment("email_fetch_failure_total", { kind: "over_quota" });
+        return { permanent: "over_quota" };
+      }
+      if (status === 422) {
+        metrics.increment("email_fetch_failure_total", { kind: "rejected" });
+        return { permanent: "rejected" };
+      }
+      metrics.increment("email_fetch_failure_total", { kind: fetchFailureKind(status) });
+      return null;
     } catch {
+      metrics.increment("email_fetch_failure_total", { kind: "transport" });
       return null;
     } finally {
       clearTimeout(timer);

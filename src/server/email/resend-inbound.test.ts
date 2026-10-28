@@ -4,6 +4,7 @@ import { evaluateSenderAuth } from "./sender-auth";
 import {
   MAX_HTML_CHARS,
   bareAddress,
+  extractProviderVerdicts,
   extractSenderAuth,
   extractSignals,
   htmlToText,
@@ -155,6 +156,61 @@ describe("normalizeReceivedEmail: the documented response -> the platform's shap
       expect(extractSenderAuth()).toEqual(email.senderAuth);
       // ...so the platform never treats the message as authenticated, however the provider's verdicts read.
       expect(evaluateSenderAuth("eve@customer.test", email.senderAuth).authenticated).toBe(false);
+    });
+  });
+
+  describe("the provider verdicts are kept as INFORMATION for the reviewer (closed set), never as evidence", () => {
+    it.each(["pass", "fail", "gray", "processing_failed", "unknown"])(
+      "the documented verdict %s is preserved for each of spf, dkim and dmarc, and decides nothing",
+      (verdict) => {
+        const email = ok({ authentication: { spf: verdict, dkim: verdict, dmarc: verdict } });
+        expect(email.authVerdicts).toEqual({ spf: verdict, dkim: verdict, dmarc: verdict });
+        expect(evaluateSenderAuth("eve@customer.test", email.senderAuth).authenticated).toBe(false);
+      },
+    );
+
+    it("a missing object or entry is absent (not a failure); a value outside the documented set is unrecognized", () => {
+      const absent = { spf: "absent", dkim: "absent", dmarc: "absent" };
+      expect(ok({}).authVerdicts).toEqual(absent);
+      expect(ok({ authentication: null }).authVerdicts).toEqual(absent);
+      expect(ok({ authentication: { spf: "pass" } }).authVerdicts).toEqual({
+        spf: "pass",
+        dkim: "absent",
+        dmarc: "absent",
+      });
+      expect(
+        ok({ authentication: { spf: "PASS", dkim: 1, dmarc: { x: 1 } } }).authVerdicts,
+      ).toEqual({ spf: "unrecognized", dkim: "unrecognized", dmarc: "unrecognized" });
+    });
+
+    it("hostile shapes are tolerated: strings, arrays, huge or injected values never reach the stored set", () => {
+      for (const authentication of [
+        "pass",
+        ["pass"],
+        42,
+        { spf: "x".repeat(100_000), dkim: "<script>", dmarc: "pass; domain=evil.test" },
+      ]) {
+        for (const value of Object.values(extractProviderVerdicts(authentication))) {
+          expect(["absent", "unrecognized"]).toContain(value);
+        }
+      }
+    });
+
+    it("the words absent and unrecognized sent by the provider are not accepted as verdicts", () => {
+      expect(
+        extractProviderVerdicts({ spf: "absent", dkim: "unrecognized", dmarc: "pass" }),
+      ).toEqual({ spf: "unrecognized", dkim: "unrecognized", dmarc: "pass" });
+    });
+
+    it("an Authentication-Results header written by the sender is never read: headers carry no evidence", () => {
+      const email = ok({
+        headers: {
+          "authentication-results":
+            "mx.example.com; spf=pass smtp.mailfrom=customer.test; dkim=pass header.d=customer.test; dmarc=pass",
+        },
+      });
+      expect(email.senderAuth).toEqual({ spf: { result: "none", domain: null }, dkim: [] });
+      expect(email.authVerdicts).toEqual({ spf: "absent", dkim: "absent", dmarc: "absent" });
     });
   });
 

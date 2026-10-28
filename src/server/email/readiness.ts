@@ -1,6 +1,6 @@
 import { createLogger } from "@/lib/logger";
 import { describeEmailProblems, evaluateEmailConfiguration, type EmailConfigState } from "./config";
-import { emailAvailable, getEmailProvider } from "./index";
+import { assessInboundAcceptance, emailAvailable, getEmailProvider } from "./index";
 import { assessProvider } from "./provider-policy";
 
 const log = createLogger("email-readiness");
@@ -24,7 +24,7 @@ export type EmailReadiness = {
     /** Could a reply be sent right now: a provider is chosen AND passes the capability policy for this environment. */
     sending: "available" | "unavailable" | "off";
     /** Does the inbound webhook accept notifications: a provider and the platform domain are configured. */
-    inbound: "accepting" | "off";
+    inbound: "accepting" | "unverified" | "off";
   };
 };
 
@@ -37,6 +37,8 @@ export function evaluateEmailReadiness(input: {
   config: EmailConfigState;
   providerUsable: boolean;
   inboundConfigured: boolean;
+  /** Production refuses received mail until the provider's INBOUND readiness is verified (Phase H). Defaults to allowed. */
+  inboundVerified?: boolean;
 }): EmailReadiness {
   const chosen = input.config !== "disabled";
   const sending = !chosen
@@ -49,7 +51,12 @@ export function evaluateEmailReadiness(input: {
     email: {
       config: input.config,
       sending,
-      inbound: input.inboundConfigured && input.config !== "misconfigured" ? "accepting" : "off",
+      inbound:
+        input.inboundConfigured && input.config !== "misconfigured"
+          ? input.inboundVerified === false
+            ? "unverified"
+            : "accepting"
+          : "off",
     },
   };
 }
@@ -65,11 +72,13 @@ export function checkEmailReadiness(): EmailReadiness {
   const assessment = evaluateEmailConfiguration("web", process.env, { production });
   let providerUsable = false;
   let inboundConfigured = false;
+  let inboundVerified = true;
   if (assessment.state !== "misconfigured") {
     try {
       const provider = getEmailProvider();
       providerUsable = provider !== null && assessProvider(provider, { production }).ok;
       inboundConfigured = emailAvailable();
+      inboundVerified = assessInboundAcceptance()?.ok !== false;
     } catch {
       // Cannot happen after a clean evaluation; if it ever does it is a configuration problem, never a crash.
       providerUsable = false;
@@ -82,5 +91,10 @@ export function checkEmailReadiness(): EmailReadiness {
       log.error({ problems: signature }, "email configuration is incomplete or invalid");
     }
   }
-  return evaluateEmailReadiness({ config: assessment.state, providerUsable, inboundConfigured });
+  return evaluateEmailReadiness({
+    config: assessment.state,
+    providerUsable,
+    inboundConfigured,
+    inboundVerified,
+  });
 }
