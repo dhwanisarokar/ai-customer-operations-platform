@@ -36,6 +36,7 @@ body or secret can never reach a log line through a metric (`src/server/observab
 | `email_delivery_receipt_total`                                | `result`: applied, applied_no_change, duplicate, unmatched, quarantined_ambiguous, quarantined_mismatch, quarantined_invalid, quarantined_send_missing; `type`         | a verified delivery receipt was processed (`unmatched` is retried by the provider)                                                                                                    |
 | `email_suppression_total`                                     | `action`: created, blocked_reply, blocked_send, lifted                                                                                                                 | an address was suppressed by a receipt, a reply or a queued send was stopped because of it, or an administrator lifted an entry                                                       |
 | `email_inbound_automated_total`                               | `kind`: automated, suspected_bounce; `reason`: auto_submitted, precedence, mailing_list, null_return_path, report, adapter_flag, delivery_status_report, system_sender | automated mail or a suspected failure notice was dropped before routing (no organization label: it is decided before routing)                                                         |
+| `email_held_review_total`                                     | `action`: classify, reject, convert; `outcome`: applied, repeated                                                                                                      | a staff review action on held mail (counts only)                                                                                                                                      |
 | `email_fetch_permanent_total`                                 | `reason`: malformed, too_large, unroutable, rejected                                                                                                                   | an authentic inbound notification whose message can never be ingested was acknowledged and recorded as ignored                                                                        |
 | `email_fetch_unavailable_total`                               |                                                                                                                                                                        | a verified notification whose message could not be fetched (provider will retry)                                                                                                      |
 | `email_inbound_total`                                         | `outcome`, `reason`, `organizationId`                                                                                                                                  | processed / held (reason) / ignored (reason) / duplicate                                                                                                                              |
@@ -125,8 +126,41 @@ only short leases that the next worker takes over.
 | published outbox row                                                                      | deleted after 7 days; unpublished rows are never deleted                                                                             |                                                                                                                                                 |
 
 Dropping is lossy by design and acknowledged to the provider (a retry would not help). The alerts are what make it
-non-silent. Held mail is, until the review workflow exists, **write-only**: nobody can read or release it, which is why
-expiry exists and why enabling email for real customers is a prerequisite-gated step (see the readiness report).
+non-silent. Held mail used to be write-only; since Phase G staff can list, classify, reject or explicitly convert it (see "Held-mail review workflow"). Unresolved mail is still purged after 30 days, which is why the queue must be worked and why enabling email for real customers is a prerequisite-gated step (see the readiness report).
+
+## Held-mail review workflow (Phase G)
+
+Held inbound mail (`email_held_messages`) can now be reviewed by staff. **Nothing is ever created or linked automatically**: receiving, listing, viewing and classifying a message change no customer, conversation or message. Only an explicit `convert` request by a person does. Every Resend message is held today (see [email-provider-readiness.md](email-provider-readiness.md)), so this is the only path by which Resend mail reaches the inbox.
+
+**Permissions.** Every route needs `manage_email` (ADMIN and OWNER; MEMBER gets 403, signed out 401) and works on the CALLER'S organization only (derived from the session; an organization id, staff id, status or customer id the server did not ask for is rejected by the strict schemas). Converting also needs the permission of what it changes: `new_customer` needs `create_customers` and `create_conversations`, `existing_customer` needs `create_conversations`, `existing_conversation` needs `update_conversations`. Another organization's message, customer or conversation is "not found", with the same status and message as a missing one.
+
+**Routes** (all JSON, plain text only; the message's HTML is never stored or served):
+
+- `GET /api/email-held`: paginated list (`page`, `pageSize`), oldest first; filters `status`, `classification`, `reason` (comma separated). No bodies.
+- `GET /api/email-held/{id}`: one message: sender, recipients, subject, time, text body (`bodyFormat: "text"`), attachment metadata, sender-auth verdicts, review history.
+- `POST /api/email-held/{id}/classify`: `{ classification: LEGITIMATE | SPAM | OTHER, note? }`.
+- `POST /api/email-held/{id}/reject`: `{ classification?: SPAM | OTHER, note? }` (terminal).
+- `POST /api/email-held/{id}/convert`: `{ mode: "new_customer", firstName? }`, `{ mode: "existing_customer", customerId }` or `{ mode: "existing_conversation", conversationId }`, plus `note?`.
+
+**Lifecycle** (`status`; the database also enforces its shape with CHECK constraints):
+
+```
+AWAITING_REVIEW --classify--> REVIEWED --classify--> REVIEWED
+AWAITING_REVIEW | REVIEWED --reject--> REJECTED     (terminal, resolvedAt set)
+AWAITING_REVIEW | REVIEWED --convert--> CONVERTED   (terminal, resolvedAt set, never for SPAM)
+```
+
+Anything else (classifying or converting a closed message, converting spam) is a 409. The same request repeated is a safe no-op (same answer, nothing written twice, one audit row).
+
+**Converting.** One transaction takes the organization's inbound lock (the one inbound ingestion takes) and the message's row lock, checks every referenced record in the caller's organization, creates or links the records through the same services inbound mail uses (customer, `CUSTOMER_CREATED` activity, conversation on the EMAIL channel in HUMAN mode, the customer's message, the `email_messages` row that keeps the original `providerMessageId`), and only then marks the message CONVERTED with the ids of what it produced, plus the audit row. Any failure rolls everything back: the message stays as it was and the request can be retried. Rules: `new_customer` never merges (409 if the sender's address already belongs to a customer: link to that customer on purpose with `existing_customer`); an ARCHIVED customer, or a conversation of one, is never written to (409); `existing_conversation` accepts only EMAIL conversations. The sender's address is never used to pick an existing customer. Events (realtime, automations) are announced after the commit, best effort, from the durable outbox. A converted message is a known provider id, so the same email arriving again is a duplicate.
+
+**Concurrency and idempotency.** Review actions on one message are serialized by its row lock; conversions are also serialized per organization with inbound ingestion. Eight concurrent identical conversions create one customer, one conversation, one message and one audit row (tests). Conflicting concurrent conversions: one wins, the others get 409 (or, if identical, the same result).
+
+**Audit** (`email_held_audits`, append-only, inserted in the transaction of the change): organization, held message id, the authenticated staff member (from the session, never the request), action (`classify` / `reject` / `convert`), from and to status, classification, mode, the customer, conversation and message ids, the optional note (at most 500 characters), time. No message content. Failed or refused requests write nothing. The audit row has no foreign key to the held message, so it outlives the message's expiry.
+
+**Retention.** Unchanged: UNRESOLVED (AWAITING_REVIEW or REVIEWED) held mail older than 30 days is discarded by the hourly purge; resolved mail is kept. Dropping resolved bodies after 90 days is still NOT implemented (a converted message duplicates its text in `messages`).
+
+**What review does not do:** it never touches delivery receipts, outbound sends or suppressions; it downloads and stores no attachment (metadata only) and requests no URL in a message; it does not make Resend inbound production-ready. **Real Resend inbound behavior remains unverified** (docs/email-provider-readiness.md); this workflow is tested only with held mail produced by the platform's own ingestion path. There is no review UI yet, only the API.
 
 ## Scheduled housekeeping
 
@@ -149,16 +183,16 @@ development queue) does not run it; nothing is lost, the work waits in the datab
 
 Rule: a dedup key must live longer than anything that could replay it, namely the adapter's freshness window and the provider's retry horizon.
 
-| Data                                                               | Retention                                                                                             | Floor / reason                                                                                                                             |
-| ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| replay ledger                                                      | 30 days                                                                                               | refuses fewer than 7 days; Mailgun documents retries for about 8 hours; **SES/SNS horizon is not verified**, confirm before the adapter    |
-| published outbox rows                                              | 7 days                                                                                                | audit trail only                                                                                                                           |
-| unpublished outbox rows                                            | never purged                                                                                          | an alert fires instead                                                                                                                     |
-| held mail, unresolved (implemented)                                | 30 days, then discarded by the hourly purge (`email_held_expired_total` and a log line; no audit row) | must stay above the provider retry horizon, because deleting a held row forgets its `providerMessageId` (a late retry would be held again) |
-| held mail, resolved (later phase: there is no review workflow yet) | drop the body after 90 days, keep metadata                                                            |                                                                                                                                            |
-| `email_messages`                                                   | with the conversation                                                                                 | the permanent dedup record                                                                                                                 |
+| Data                                                 | Retention                                                                                             | Floor / reason                                                                                                                             |
+| ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| replay ledger                                        | 30 days                                                                                               | refuses fewer than 7 days; Mailgun documents retries for about 8 hours; **SES/SNS horizon is not verified**, confirm before the adapter    |
+| published outbox rows                                | 7 days                                                                                                | audit trail only                                                                                                                           |
+| unpublished outbox rows                              | never purged                                                                                          | an alert fires instead                                                                                                                     |
+| held mail, unresolved (implemented)                  | 30 days, then discarded by the hourly purge (`email_held_expired_total` and a log line; no audit row) | must stay above the provider retry horizon, because deleting a held row forgets its `providerMessageId` (a late retry would be held again) |
+| held mail, resolved (CONVERTED or REJECTED, Phase G) | kept; dropping the body after 90 days is NOT implemented yet                                          |                                                                                                                                            |
+| `email_messages`                                     | with the conversation                                                                                 | the permanent dedup record                                                                                                                 |
 
-Held-mail expiry runs in the hourly purge step today (unresolved mail only). When the review workflow adds `resolvedByUserId`/`resolution`, resolved mail will additionally lose its body after 90 days.
+Held-mail expiry runs in the hourly purge step (unresolved mail only: AWAITING_REVIEW and REVIEWED). Resolved mail is kept; a later change may drop its body after 90 days.
 
 ## What distinguishes the outbound situations (Phase 9.4)
 

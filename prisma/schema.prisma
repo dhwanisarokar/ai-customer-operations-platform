@@ -41,36 +41,37 @@ model Organization {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  memberships         Membership[]
-  customers           Customer[]
-  tags                Tag[]
-  activities          CustomerActivity[]
-  notes               CustomerNote[]
-  customerTags        CustomerTag[]
-  conversations       Conversation[]
-  messages            Message[]
-  conversationEvents  ConversationEvent[]
-  readStates          ConversationReadState[]
-  knowledgeDocuments  KnowledgeDocument[]
-  knowledgeChunks     KnowledgeDocumentChunk[]
-  aiActionApprovals   AiActionApproval[]
-  aiToolAudits        AiToolAudit[]
-  automations         Automation[]
-  automationRuns      AutomationExecution[]
-  widgetSettings      WidgetSettings?
-  visitorSessions     VisitorSession[]
-  portalSettings      PortalSettings?
-  portalAccounts      CustomerPortalAccount[]
-  portalInvites       PortalInvite[]
-  emailSettings       EmailSettings?
-  emailMessages       EmailMessage[]
-  emailHeldMessages   EmailHeldMessage[]
-  domainEventOutbox   DomainEventOutbox[]
-  outboundEmails      OutboundEmail[]
-  outboundEmailAudits OutboundEmailAudit[]
-  emailDeliveryEvents EmailDeliveryEvent[]
-  emailSuppressions   EmailSuppression[]
+  memberships            Membership[]
+  customers              Customer[]
+  tags                   Tag[]
+  activities             CustomerActivity[]
+  notes                  CustomerNote[]
+  customerTags           CustomerTag[]
+  conversations          Conversation[]
+  messages               Message[]
+  conversationEvents     ConversationEvent[]
+  readStates             ConversationReadState[]
+  knowledgeDocuments     KnowledgeDocument[]
+  knowledgeChunks        KnowledgeDocumentChunk[]
+  aiActionApprovals      AiActionApproval[]
+  aiToolAudits           AiToolAudit[]
+  automations            Automation[]
+  automationRuns         AutomationExecution[]
+  widgetSettings         WidgetSettings?
+  visitorSessions        VisitorSession[]
+  portalSettings         PortalSettings?
+  portalAccounts         CustomerPortalAccount[]
+  portalInvites          PortalInvite[]
+  emailSettings          EmailSettings?
+  emailMessages          EmailMessage[]
+  emailHeldMessages      EmailHeldMessage[]
+  domainEventOutbox      DomainEventOutbox[]
+  outboundEmails         OutboundEmail[]
+  outboundEmailAudits    OutboundEmailAudit[]
+  emailDeliveryEvents    EmailDeliveryEvent[]
+  emailSuppressions      EmailSuppression[]
   emailSuppressionAudits EmailSuppressionAudit[]
+  emailHeldAudits        EmailHeldAudit[]
 
   @@map("organizations")
 }
@@ -901,15 +902,71 @@ model EmailHeldMessage {
   attachments       Json            @default("[]")
   receivedAt        DateTime
   createdAt         DateTime        @default(now())
-  // Set when staff dealt with it (the review actions come with a later stage).
+  // Set when the review reached a terminal state (CONVERTED or REJECTED); null while it is still open.
   resolvedAt        DateTime?
+
+  // Review lifecycle (Phase G). AWAITING_REVIEW -> REVIEWED (classified) -> CONVERTED | REJECTED; CONVERTED and
+  // REJECTED are terminal. Only an explicit staff request ever creates or links a customer or conversation.
+  status               EmailHeldStatus          @default(AWAITING_REVIEW)
+  classification       EmailHeldClassification?
+  reviewedAt           DateTime?
+  reviewedByUserId     String?                  @db.Uuid
+  // Set together with CONVERTED, in the same transaction as the records they point at. Plain ids (no foreign keys):
+  // the trace must survive the deletion of the customer or conversation, like the suppression evidence ids.
+  linkedCustomerId     String?                  @db.Uuid
+  linkedConversationId String?                  @db.Uuid
+  linkedMessageId      String?                  @db.Uuid
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   @@unique([organizationId, providerMessageId])
+  @@index([organizationId, status, createdAt])
   @@index([organizationId, resolvedAt, createdAt])
   @@index([organizationId, fromAddress, createdAt])
   @@map("email_held_messages")
+}
+
+enum EmailHeldStatus {
+  AWAITING_REVIEW
+  REVIEWED
+  // Terminal: staff explicitly created or linked the records the message now belongs to.
+  CONVERTED
+  // Terminal: staff decided the message is not to be handled (spam, or not support mail).
+  REJECTED
+}
+
+enum EmailHeldClassification {
+  LEGITIMATE
+  SPAM
+  OTHER
+}
+
+// Append-only (the repository only inserts): every review action on a held message, by whom, when and what changed. Holds no
+// message content. No foreign key to the held message: expiry may delete the row, the history stays.
+model EmailHeldAudit {
+  id             String                   @id @default(uuid()) @db.Uuid
+  organizationId String                   @db.Uuid
+  heldMessageId  String                   @db.Uuid
+  // The authenticated staff member (taken from the session, never from the request).
+  actorUserId    String                   @db.Uuid
+  // classify | reject | convert
+  action         String
+  fromStatus     EmailHeldStatus
+  toStatus       EmailHeldStatus
+  classification EmailHeldClassification?
+  // convert: new_customer | existing_customer | existing_conversation, and what it produced or linked.
+  mode           String?
+  customerId     String?                  @db.Uuid
+  conversationId String?                  @db.Uuid
+  messageId      String?                  @db.Uuid
+  note           String?
+  createdAt      DateTime                 @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, heldMessageId, createdAt])
+  @@index([organizationId, createdAt])
+  @@map("email_held_audits")
 }
 
 // ---- Durable domain events (Phase 9.2 hardening) ---------------------------------------------------------
@@ -1002,14 +1059,14 @@ model OutboundEmail {
   inReplyTo       String?
   references      String[]
 
-  status            OutboundEmailStatus @default(PENDING)
+  status            OutboundEmailStatus    @default(PENDING)
   // Attempts CLAIMED so far. The claim increments it BEFORE the provider is called; it is also the fencing token
   // that stops a stale worker from finalizing an attempt another worker took over.
-  attempts          Int                 @default(0)
+  attempts          Int                    @default(0)
   // The retry BUDGET used: how many retries were scheduled so far (the next provider call is attempt `retries + 1`). Unlike
   // `attempts` (an ownership counter that every claim AND every takeover increments), it only moves when a retry is
   // actually scheduled after a provider call, so recovery checks alone can never exhaust it.
-  retries           Int                 @default(0)
+  retries           Int                    @default(0)
   // When a PENDING / RETRY_SCHEDULED email may next be claimed.
   nextAttemptAt     DateTime
   // PROCESSING only: the claim is valid until then; after it, the attempt is treated as an unknown outcome.
@@ -1025,19 +1082,19 @@ model OutboundEmail {
   // What the provider's delivery receipts say happened AFTER acceptance (Phase A). Derived from `email_delivery_events`
   // (a monotone fold, see delivery-events.ts) and never read by the send state machine: `status` stays "the provider
   // accepted it". NONE until a receipt arrives.
-  deliveryLevel     EmailDeliveryLevel  @default(NONE)
+  deliveryLevel     EmailDeliveryLevel     @default(NONE)
   // NEGATIVE only: a permanent bounce or a rejection after acceptance.
   deliveryNegative  EmailDeliveryNegative?
-  complained        Boolean             @default(false)
+  complained        Boolean                @default(false)
   deliveryUpdatedAt DateTime?
-  createdAt         DateTime            @default(now())
-  updatedAt         DateTime            @default(now())
+  createdAt         DateTime               @default(now())
+  updatedAt         DateTime               @default(now())
 
-  organization  Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  conversation  Conversation         @relation(fields: [conversationId, organizationId], references: [id, organizationId], onDelete: Cascade)
-  message       Message              @relation(fields: [messageId, conversationId, organizationId], references: [id, conversationId, organizationId], onDelete: Cascade)
-  emailSettings EmailSettings        @relation(fields: [emailSettingsId, organizationId], references: [id, organizationId], onDelete: Cascade)
-  audits        OutboundEmailAudit[]
+  organization   Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  conversation   Conversation         @relation(fields: [conversationId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  message        Message              @relation(fields: [messageId, conversationId, organizationId], references: [id, conversationId, organizationId], onDelete: Cascade)
+  emailSettings  EmailSettings        @relation(fields: [emailSettingsId, organizationId], references: [id, organizationId], onDelete: Cascade)
+  audits         OutboundEmailAudit[]
   deliveryEvents EmailDeliveryEvent[]
 
   @@unique([organizationId, rfcMessageId])

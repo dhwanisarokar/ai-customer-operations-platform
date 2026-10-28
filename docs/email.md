@@ -164,8 +164,7 @@ organizations (at most 5); each receives its own isolated copy.
    (`customer.created`, `conversation.created`, `message.created`, `conversation.status_changed`) are emitted
    after the commit through the durable outbox (they survive a crash between commit and publication), so realtime and automations behave as for web chat and the portal.
 
-Held mail goes to `email_held_messages` (bounded text, never rendered as HTML) with its reason. The review
-actions (attach, create customer, discard) are a later stage; until then held mail is only stored.
+Held mail goes to `email_held_messages` (bounded text, never rendered as HTML) with its reason. Staff review it through `/api/email-held` (list, inspect, classify, reject, and an explicit convert that creates or links a customer and conversation): see "Held-mail review workflow" in [email-operations.md](email-operations.md). Nothing is attached automatically.
 
 ### Content handling
 
@@ -208,7 +207,7 @@ reply is ever queued for them. Staff can still draft with AI and review it.
 - No real adapter: `fetchInboundEmail` is exercised against the fake provider and the shared contract suite
   only. A real adapter must report the SPF result and every DKIM signature WITH the domains they passed for (the platform decides alignment) and its envelope recipient
   as `deliveredTo`.
-- Held-mail review UI/actions, scheduling of the ledger purge and per-organization quotas in settings are later stages.
+- A held-mail review UI (the API exists, Phase G), scheduling of the ledger purge and per-organization quotas in settings are later stages.
 
 ## Acceptance checklist for 9.2
 

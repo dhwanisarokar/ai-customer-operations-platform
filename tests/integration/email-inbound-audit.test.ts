@@ -636,8 +636,8 @@ describeDb("inbound email audit: regression tests for confirmed gaps and invaria
 
   // ---- 5. held messages: storage boundary ---------------------------------------------------------------
 
-  describe("held messages are not reachable through any API or service yet", () => {
-    it("only the repository touches the held table (no route, service or UI reads it)", async () => {
+  describe("held messages: only the repositories touch the table; staff reach them through the review service (Phase G)", () => {
+    it("only the repositories touch the held table (no route or UI reads it; the review service goes through the repository)", async () => {
       const { readdirSync, readFileSync, statSync } = await import("node:fs");
       const { join } = await import("node:path");
       const walk = (dir: string): string[] =>
@@ -655,7 +655,11 @@ describeDb("inbound email audit: regression tests for confirmed gaps and invaria
           ),
       );
       expect(users.map((f) => f.replace(/\\/g, "/").split("/src/")[1]).sort()).toEqual(
-        ["server/email/inbound.ts", "server/repositories/email-inbound.ts"].sort(),
+        [
+          "server/email/inbound.ts",
+          "server/repositories/email-inbound.ts",
+          "server/repositories/email-held.ts",
+        ].sort(),
       );
     });
   });

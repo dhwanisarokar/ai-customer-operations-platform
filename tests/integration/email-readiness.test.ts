@@ -222,7 +222,10 @@ describeDb("readiness: worker health, quota, retention, replay policy", () => {
       dkim: "none",
       receivedAt: new Date(),
       createdAt: new Date(Date.now() - ageDays * DAY),
-      resolvedAt: resolved ? new Date() : null,
+      // A resolved row is a closed one (the review lifecycle, Phase G).
+      ...(resolved
+        ? { status: "REJECTED" as const, reviewedAt: new Date(), resolvedAt: new Date() }
+        : { resolvedAt: null }),
     });
 
     it("discards unresolved held mail older than 30 days and keeps everything else", async () => {

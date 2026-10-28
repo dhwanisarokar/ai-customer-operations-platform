@@ -28,6 +28,7 @@ export type MetricName =
   | "email_inbound_automated_total"
   | "email_quota_exhausted_total"
   | "email_held_queue_saturated_total"
+  | "email_held_review_total"
   // durable events
   | "domain_event_outbox_total"
   | "email_held_expired_total"
