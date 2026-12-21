@@ -44,7 +44,7 @@ Visitors can ask questions through the embedded widget. Customer-facing AI answe
 
 ### Channel and customer experience settings
 
-Configure the web chat widget and customer portal. Email is shown as not available because no email provider or domain is configured; only a simulated provider exists in this implementation.
+Configure web chat and the customer portal. The screenshot shows email disabled because this demo has no configured provider or domain.
 
 ![Web chat, portal, and email configuration](docs/screenshots/web-chat-settings.png)
 
@@ -59,7 +59,7 @@ The full test suite has **2,211 passing tests** in the reported run. See the [te
 
 ## Important limitations
 
-- **Email is simulated:** Only an in-memory fake provider exists. No real customer email can be sent through this implementation.
+- **Email verification.** Local tests use a fake provider. The Resend adapter requires separate verification for production sending and receiving.
 - **No billing integration:** Billing is not implemented.
 - **No automated browser E2E suite:** Automated tests cover unit, component, and integration behavior; browser checks are separate.
 - **Deployment is documented, not automated:** No Dockerfile or platform-specific deployment manifest is included.
@@ -80,7 +80,7 @@ See [Known limitations](#known-limitations), the [email documentation](docs/emai
 - **Web chat widget.** An embeddable launcher and iframe with anonymous visitor sessions, handoff to a person, and realtime messages ([widget](docs/widget.md)).
 - **Customer portal.** Invited customers sign in, follow their own conversations, search help articles and edit their name and phone ([portal](docs/portal.md)).
 - **Email channel foundation.** A hardened inbound pipeline (sender authentication, replay protection, quotas, held-mail lifecycle), a durable outbound outbox with retries, ambiguous-outcome safety, abuse limits and
-  operational tooling, behind a provider interface. Only the fake provider exists ([email](docs/email.md), [outbound](docs/email-outbound.md), [provider readiness](docs/email-provider-readiness.md)).
+  operational tooling. Owners and admins can inspect, classify, reject or convert held messages in **Inbox > Held email**. See [email operations](docs/email-operations.md) and [provider readiness](docs/email-provider-readiness.md).
 - **Reliability and operations.** Durable domain events (outbox), structured metrics, separate web and worker health endpoints, security headers and a CSP, and a CI pipeline that applies the migrations to a fresh database ([deployment](docs/deployment.md)).
 
 ## Stack
@@ -161,9 +161,9 @@ per-request serverless functions. Everything needed to release it (environment v
 
 ## Known limitations
 
-- **Email is not live.** Only an in-memory fake provider exists; it is refused in production, and no real provider, sending domain or DNS is configured. Delivery receipts, bounce handling and a suppression list are specified but not implemented.
+- **Production email is disabled.** Resend verification is pending. The platform supports delivery receipts, bounce handling and recipient suppression. See the [sandbox verification guide](docs/email-inbound-sandbox-verification.md).
 - **No billing.** Stripe is a planned integration; nothing consumes the placeholder variables.
 - **No browser end-to-end tests.** The widget loader and the Clerk sign-in flow are verified by unit, integration and manual/headless checks, not by an automated browser suite.
-- **Held inbound email has no review screen** (it expires after a retention period), and the operator tool for unknown outbound email has no authenticated web UI (there is no platform-operator role).
+- **Unknown outbound delivery** requires the operator CLI for manual resolution. There is no platform-operator web interface.
 - **The widget's "allowed websites" is a guard rail, not a browser-enforced restriction** ([deployment](docs/deployment.md#8-clerk-gemini-and-security-headers)).
 - **Deployment is documented, not automated:** there is no Dockerfile or platform manifest, and behaviour behind a transaction-mode database pooler or during a Redis failover has not been exercised.

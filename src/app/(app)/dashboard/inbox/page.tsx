@@ -54,7 +54,17 @@ export default async function InboxPage({
           hasSelection && "hidden md:flex",
         )}
       >
-        <h1 className="text-2xl font-semibold tracking-tight">Inbox</h1>
+        <div className="flex items-center justify-between gap-2">
+          <h1 className="text-2xl font-semibold tracking-tight">Inbox</h1>
+          {ctx.can("manage_email") && (
+            <Link
+              href="/dashboard/inbox/held"
+              className={buttonVariants({ variant: "outline", size: "sm" })}
+            >
+              Held email
+            </Link>
+          )}
+        </div>
         <div className="flex items-center gap-2">
           <form method="get" action="/dashboard/inbox" role="search" className="flex gap-2">
             {params.view !== "open" ? (

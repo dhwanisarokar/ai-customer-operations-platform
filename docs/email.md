@@ -1,11 +1,8 @@
 # Email channel (Phase 9)
 
-Email becomes a first-class Inbox channel: customers email an organization's support address, the thread
-appears in the Inbox, staff reply from there, and replies go out by email. Phase 9 is delivered in stages;
-**this document describes what exists after Phase 9.2 (foundation + inbound processing)** and what is
-deliberately not built yet.
+This guide covers the inbound pipeline and its original acceptance checklists. See [outbound delivery](email-outbound.md), [operations](email-operations.md) and [provider readiness](email-provider-readiness.md) for the wider workflow.
 
-Later phases are described elsewhere: outbound delivery (9.3 to 9.7: durable outbox, retries, ambiguous-outcome safety, abuse limits, staff inbox integration, fake provider only) in [email-outbound.md](email-outbound.md); operations in [email-operations.md](email-operations.md); what a real provider needs before it can be enabled in [email-provider-readiness.md](email-provider-readiness.md). **No real email provider is configured or implemented.** The acceptance checklists below are the 9.1 and 9.2 ones, kept as written.
+The fake adapter supports local development and tests. Resend supports sandbox verification. Production sending and inbound processing remain disabled until their respective checks pass.
 
 ## Scope decisions (approved)
 
@@ -53,7 +50,7 @@ a short code. The services also validate, but the database holds even if they ar
 
 ### Configuration
 
-`EMAIL_PROVIDER` (`fake` only for now; the fake provider is refused when `NODE_ENV=production`) and
+`EMAIL_PROVIDER` (`fake` for development and tests or `resend` for sandbox verification) and
 `EMAIL_PLATFORM_DOMAIN` (a plain domain). With either missing the channel is "not available" and every
 organization stays off. No provider credentials exist in 9.1.
 
@@ -100,9 +97,7 @@ Consequence: with Mailgun, an attacker who knows or guesses a valid `timestamp`/
 that the body is never trusted: only the signed reference is used and the message is fetched over the
 authenticated API (Mailgun `store()` plus the notify URL), plus a single-use `replayKey` and a freshness
 window. That depends on Mailgun's retrieval API behaving as documented, which is not yet verified.
-**Provider status:** Amazon SES is the preferred production candidate, subject to confirming the final
-architecture and operational costs (ADR 015). No real adapter exists or is configured; everything below is
-provider-neutral and runs against the fake provider.
+The Resend adapter is implemented. See the [sandbox verification guide](email-inbound-sandbox-verification.md) for evidence requirements.
 
 ## Acceptance checklist for 9.1
 
@@ -199,15 +194,15 @@ organizations per email, 256 KiB webhook body. Beyond a bound the email is ackno
 Email conversations start in HUMAN mode and `customerAiEnabledFor` is false for `EMAIL`: no automatic AI
 reply is ever queued for them. Staff can still draft with AI and review it.
 
-### Limitations of 9.2
+### Reviewing held messages
 
-- Staff replies on an email conversation are sent by email through the durable outbound foundation (9.3A) from the inbox composer (9.3B, `POST .../email-reply`), with the fake provider only: no real provider can be configured yet, so nothing reaches a real customer. See [email-outbound](email-outbound.md).
-  Email cannot reach a real customer in this stage because no real provider can be configured.
-- Delivery receipts (`delivery` notifications) are stored and shown (see [email-outbound](email-outbound.md)), but only the fake provider emits them. A permanent bounce or a complaint suppresses the recipient for that organization (see [email-outbound](email-outbound.md)).
-- No real adapter: `fetchInboundEmail` is exercised against the fake provider and the shared contract suite
-  only. A real adapter must report the SPF result and every DKIM signature WITH the domains they passed for (the platform decides alignment) and its envelope recipient
-  as `deliveredTo`.
-- A held-mail review UI (the API exists, Phase G), scheduling of the ledger purge and per-organization quotas in settings are later stages.
+Owners and admins can open **Inbox > Held email** at `/dashboard/inbox/held`. Select a message to inspect its plain text, sender checks, attachment names and review history. Opening a message makes no changes.
+
+- Classify a message to keep it for review. Reclassify spam before converting it.
+- Confirm rejection to close it permanently without adding it to the inbox.
+- Independently verify the sender before creating a customer, starting a conversation for an existing customer or adding the message to an existing email conversation. Check the selected destination before confirming.
+
+The Resend adapter holds incoming messages because sender authentication evidence is unavailable. See [inbound recovery](email-inbound-acknowledgement.md) for notifications received while production processing is disabled.
 
 ## Acceptance checklist for 9.2
 

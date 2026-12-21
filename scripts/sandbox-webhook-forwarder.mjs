@@ -17,7 +17,9 @@ const FORWARD_HEADERS = ["svix-id", "svix-timestamp", "svix-signature", "content
 const LOOPBACK = "127.0.0.1";
 
 if (process.env.SANDBOX_MODE !== "resend") {
-  console.error("forwarder: run it through `scripts/sandbox-run.sh --resend` (preflight not applied)");
+  console.error(
+    "forwarder: run it through `scripts/sandbox-run.sh --resend` (preflight not applied)",
+  );
   process.exit(1);
 }
 const appPort = Number(process.env.SANDBOX_APP_PORT);
@@ -28,13 +30,18 @@ if (!Number.isInteger(appPort) || !Number.isInteger(listenPort) || appPort === l
 }
 
 function reply(res, status, text = "") {
-  res.writeHead(status, { "content-type": "text/plain", "content-length": Buffer.byteLength(text), connection: "close" });
+  res.writeHead(status, {
+    "content-type": "text/plain",
+    "content-length": Buffer.byteLength(text),
+    connection: "close",
+  });
   res.end(text);
 }
 
 const server = http.createServer((req, res) => {
   const started = Date.now();
-  const done = (status, size) => console.log(`forwarder: ${status} in ${Date.now() - started}ms (${size} bytes in)`);
+  const done = (status, size) =>
+    console.log(`forwarder: ${status} in ${Date.now() - started}ms (${size} bytes in)`);
 
   if (req.method !== "POST" || req.url !== PATH) {
     reply(res, 404, "not found");
@@ -108,6 +115,9 @@ const server = http.createServer((req, res) => {
 server.requestTimeout = 20_000;
 server.headersTimeout = 10_000;
 server.listen(listenPort, LOOPBACK, () => {
-  console.log(`forwarder: listening on ${LOOPBACK}:${listenPort} -> ${LOOPBACK}:${appPort} (POST ${PATH} only)`);
+  console.log(
+    `forwarder: listening on ${LOOPBACK}:${listenPort} -> ${LOOPBACK}:${appPort} (POST ${PATH} only)`,
+  );
 });
-for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => server.close(() => process.exit(0)));
+for (const signal of ["SIGINT", "SIGTERM"])
+  process.on(signal, () => server.close(() => process.exit(0)));

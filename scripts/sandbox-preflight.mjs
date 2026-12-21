@@ -9,7 +9,12 @@
  *   node scripts/sandbox-preflight.mjs        exit 0 = every rule holds, 1 = a rule failed
  */
 const EXPECTED = {
-  database: { protocol: "postgresql:", host: "127.0.0.1", port: "54330", name: "ai_ops_fresh_test" },
+  database: {
+    protocol: "postgresql:",
+    host: "127.0.0.1",
+    port: "54330",
+    name: "ai_ops_fresh_test",
+  },
   redis: { protocol: "redis:", host: "127.0.0.1", port: "6391", db: "3" },
   dotenvFile: ".env.sandbox",
 };
@@ -67,11 +72,13 @@ for (const name of ["PGHOST", "PGPORT", "PGDATABASE", "PGSERVICE", "PGSERVICEFIL
     if (url.protocol !== want.protocol) fail(`REDIS_URL: protocol is not ${want.protocol}`);
     if (url.hostname !== want.host) fail(`REDIS_URL: host is not exactly ${want.host}`);
     if (url.port !== want.port) fail(`REDIS_URL: port is not exactly ${want.port}`);
-    if (url.pathname !== `/${want.db}`) fail(`REDIS_URL: logical database is not exactly ${want.db}`);
+    if (url.pathname !== `/${want.db}`)
+      fail(`REDIS_URL: logical database is not exactly ${want.db}`);
     if (url.search !== "" || url.hash !== "") fail("REDIS_URL: must not carry query parameters");
   }
 }
-if (env.TEST_REDIS_URL !== undefined) fail("TEST_REDIS_URL must stay unset (the BullMQ suites flush it)");
+if (env.TEST_REDIS_URL !== undefined)
+  fail("TEST_REDIS_URL must stay unset (the BullMQ suites flush it)");
 
 // 4. Email: off by default. `SANDBOX_MODE=resend` (set only by `sandbox-run.sh --resend`) allows exactly the four Resend variables,
 //    each with a real-looking, non-placeholder value, and requires the inert Clerk stand-ins, no Gemini key and no telemetry.
@@ -85,12 +92,17 @@ const ALLOWED_EMAIL = new Set([
 ]);
 for (const name of Object.keys(env)) {
   if (/^RESEND_/.test(name)) fail(`${name} must not be set`);
-  else if (/^EMAIL_/.test(name) && !(RESEND_MODE && ALLOWED_EMAIL.has(name))) fail(`${name} must not be set`);
+  else if (/^EMAIL_/.test(name) && !(RESEND_MODE && ALLOWED_EMAIL.has(name)))
+    fail(`${name} must not be set`);
 }
 if (RESEND_MODE) {
-  const filled = (name) => env[name] !== undefined && env[name] !== "" && !/replace_me|placeholder/i.test(env[name]);
+  const filled = (name) =>
+    env[name] !== undefined && env[name] !== "" && !/replace_me|placeholder/i.test(env[name]);
   if (env.EMAIL_PROVIDER !== "resend") fail("EMAIL_PROVIDER is not exactly resend");
-  if (!filled("EMAIL_PLATFORM_DOMAIN") || !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?\.resend\.app$/.test(env.EMAIL_PLATFORM_DOMAIN)) {
+  if (
+    !filled("EMAIL_PLATFORM_DOMAIN") ||
+    !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?\.resend\.app$/.test(env.EMAIL_PLATFORM_DOMAIN)
+  ) {
     fail("EMAIL_PLATFORM_DOMAIN is not a filled-in <id>.resend.app host");
   }
   if (!filled("EMAIL_PROVIDER_API_KEY") || !env.EMAIL_PROVIDER_API_KEY.startsWith("re_")) {
@@ -102,7 +114,8 @@ if (RESEND_MODE) {
   if (env.NODE_ENV !== "development") fail("NODE_ENV is not exactly development");
   if (env.NEXT_TELEMETRY_DISABLED !== "1") fail("NEXT_TELEMETRY_DISABLED is not 1");
   if ((env.GEMINI_API_KEY ?? "") !== "") fail("GEMINI_API_KEY must be empty");
-  if (env.CLERK_SECRET_KEY !== "sk_test_sandboxdummy") fail("CLERK_SECRET_KEY is not the inert stand-in");
+  if (env.CLERK_SECRET_KEY !== "sk_test_sandboxdummy")
+    fail("CLERK_SECRET_KEY is not the inert stand-in");
   if (env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY !== "pk_test_c2FuZGJveC5pbnZhbGlkJA==") {
     fail("NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY is not the inert stand-in");
   }
@@ -110,9 +123,11 @@ if (RESEND_MODE) {
     if (/^NEXT_PUBLIC_CLERK_.*_URL$/.test(name) && env[name] !== "") fail(`${name} must be empty`);
   }
   for (const name of ["SANDBOX_APP_PORT", "SANDBOX_FORWARDER_PORT"]) {
-    if (!/^[1-9][0-9]{3,4}$/.test(env[name] ?? "") || Number(env[name]) > 65535) fail(`${name} is not a valid port`);
+    if (!/^[1-9][0-9]{3,4}$/.test(env[name] ?? "") || Number(env[name]) > 65535)
+      fail(`${name} is not a valid port`);
   }
-  if (env.SANDBOX_APP_PORT === env.SANDBOX_FORWARDER_PORT) fail("the app and forwarder ports are the same");
+  if (env.SANDBOX_APP_PORT === env.SANDBOX_FORWARDER_PORT)
+    fail("the app and forwarder ports are the same");
 }
 
 // 5. Never a production process, and no other URL-like variable may point away from this machine.

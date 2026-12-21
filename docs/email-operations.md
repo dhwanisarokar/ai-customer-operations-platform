@@ -164,7 +164,7 @@ Anything else (classifying or converting a closed message, converting spam) is a
 
 **Retention.** Unchanged: UNRESOLVED (AWAITING_REVIEW or REVIEWED) held mail older than 30 days is discarded by the hourly purge; resolved mail is kept. Dropping resolved bodies after 90 days is still NOT implemented (a converted message duplicates its text in `messages`).
 
-**What review does not do:** it never touches delivery receipts, outbound sends or suppressions; it downloads and stores no attachment (metadata only) and requests no URL in a message; it does not make Resend inbound production-ready. **Real Resend inbound behavior remains unverified** (docs/email-provider-readiness.md); this workflow is tested only with held mail produced by the platform's own ingestion path. There is no review UI yet, only the API.
+**What review does not do:** it never touches delivery receipts, outbound sends or suppressions; it downloads and stores no attachment (metadata only) and requests no URL in a message; it does not make Resend inbound production-ready. **Real Resend inbound behavior remains unverified** (docs/email-provider-readiness.md); this workflow is tested only with held mail produced by the platform's own ingestion path. Owners and admins can use **Inbox > Held email** or the review API.
 
 ## Inbound monitoring, alert response, disable and rollback (Phase H)
 
