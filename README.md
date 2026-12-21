@@ -140,7 +140,7 @@ TEST_REDIS_URL=redis://localhost:6379/15 TEST_DATABASE_URL=... npm test         
 ```
 
 The test database is **truncated**: it must be a throwaway whose name contains `test` (the helpers refuse anything else), and the test Redis must be database 15 (it is flushed). The suite has more than 2,100 tests; the
-integration tests use a real PostgreSQL and a real Redis and are never faked, only skipped when no test database is configured. There are no browser end-to-end tests ([testing](docs/testing.md)). CI (`.github/workflows/ci.yml`) runs typecheck,
+integration tests use a real PostgreSQL and a real Redis and are never faked, only skipped when no test database is configured. The [authenticated Playwright walkthrough](docs/testing.md#browser-playwright-tests) runs separately. CI (`.github/workflows/ci.yml`) runs typecheck,
 lint, format, the full suite with disposable PostgreSQL and Redis containers, a fresh-UTF-8-database migration check, the build, and the production smoke script.
 
 ## Deployment
@@ -163,7 +163,7 @@ per-request serverless functions. Everything needed to release it (environment v
 
 - **Production email is disabled.** Resend verification is pending. The platform supports delivery receipts, bounce handling and recipient suppression. See the [sandbox verification guide](docs/email-inbound-sandbox-verification.md).
 - **No billing.** Stripe is a planned integration; nothing consumes the placeholder variables.
-- **No browser end-to-end tests.** The widget loader and the Clerk sign-in flow are verified by unit, integration and manual/headless checks, not by an automated browser suite.
+- **Browser coverage** includes the local held-email walkthrough. Interactive Clerk forms and the widget loader remain outside the Playwright suite.
 - **Unknown outbound delivery** requires the operator CLI for manual resolution. There is no platform-operator web interface.
 - **The widget's "allowed websites" is a guard rail, not a browser-enforced restriction** ([deployment](docs/deployment.md#8-clerk-gemini-and-security-headers)).
 - **Deployment is documented, not automated:** there is no Dockerfile or platform manifest, and behaviour behind a transaction-mode database pooler or during a Redis failover has not been exercised.

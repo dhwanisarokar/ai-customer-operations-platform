@@ -64,7 +64,7 @@ At 13:55:51.268 UTC on 2026-12-21, one held message matched Test 004. The stored
 
 On 2026-12-21 UTC the operator approved conversion of Test 001. A local ADMIN fixture with no Clerk login used the stored organization membership and the application services. Viewing created no records. Classification as LEGITIMATE at 14:02:31.873 added one audit entry. Two concurrent new_customer requests produced one conversion at 14:02:32.045 and one repeated result. A subsequent retry returned the same customer, conversation and message IDs. The two audit entries both identified the sandbox admin.
 
-The original body matched the customer message in one human-handled email conversation with one inbound email record. No outbound emails, delivery receipts or suppressions were created. The runner had no Resend credentials. The initial CommonJS-only loader failed to resolve the dynamic automation import. With the full tsx loader, the application reconciler published all three pending events with zero failures. Browser sign-in and live UI behavior remain untested.
+The original body matched the customer message in one human-handled email conversation with one inbound email record. No outbound emails, delivery receipts or suppressions were created. The runner had no Resend credentials. The initial CommonJS-only loader failed to resolve the dynamic automation import. With the full tsx loader, the application reconciler published all three pending events with zero failures. The subsequent browser walkthrough covered reading the converted record. Conversion itself was tested at the service layer.
 
 ### Access checks after Test 006
 
@@ -73,6 +73,12 @@ On 2026-12-21 the sandbox administrator read the converted Test 001 record. A si
 ### H-31, Test 007
 
 The operator replayed Test 001 after conversion. At 14:09:39 UTC on 2026-12-21 (forwarder log modification time), the forwarder recorded HTTP 200 in 25 ms for a 449-byte request. The forwarder did not record the response body or notification ID. The sandbox still had one converted Test 001 with the same customer, conversation and message IDs recorded in its original conversion audit. There was one inbound email record and exactly two review actions (classify and convert). No webhook ledger entries appeared after conversion. All three domain events were published and there were zero outbound emails, delivery events or suppressions.
+
+### Authenticated browser walkthrough
+
+On 2026-12-21, Playwright ran against the local Next.js development server in Microsoft Edge. The signed-out queue API request returned 401. A temporary Clerk development user with a local sandbox ADMIN membership opened Inbox, filtered held mail to Converted, selected Test 001, and viewed the two review actions. The converted record offered no review controls. The conversation and customer links opened the records identified by the conversion. Both checks passed in 43.5 seconds overall.
+
+The test used Clerk test sign-in and a temporary Clerk organization to satisfy the instance's organization requirement. Cleanup removed the temporary organization, user and local membership. The run did not exercise interactive login forms, perform a new conversion, or change production readiness. See [browser setup](testing.md#browser-playwright-tests).
 
 ## Sender-authentication findings
 

@@ -2,7 +2,7 @@
 
 - **Unit/integration:** Vitest (`npm test`). Tests live beside source as `*.test.ts(x)`; cross-cutting
   tests and setup in `tests/`. React Testing Library + jest-dom are configured for component tests.
-- **E2E:** Playwright — to be added with the first user journey.
+- **Browser tests** use Playwright and a Clerk development session. See [browser setup](#browser-playwright-tests).
 
 ## Priorities
 
@@ -33,7 +33,7 @@ database you care about. CI runs them against a Postgres service container.
 
 ## Not yet covered
 
-Real Clerk sessions and the sign-in/sign-up UI (needs Clerk test credentials) and Playwright E2E.
+Interactive sign-in and sign-up forms. The browser suite uses Clerk test sign-in.
 
 ## Customer suites (Phase 2)
 
@@ -49,7 +49,7 @@ session and cookie are doubled (`tests/helpers/mocks.ts`, fixtures in `tests/hel
 | `integration/customer-constraints.test.ts` | Unique indexes, composite FKs (cross-tenant inserts rejected by the database), CHECK constraints, cascades.                                                          |
 | `src/features/customers/*.test.*`          | Normalization, Zod schemas, list URL helpers (unit); timeline and form behaviour (React Testing Library, jsdom).                                                     |
 
-Not covered: the server-rendered customer pages (they need a Clerk session) and Playwright E2E.
+The browser suite visits a customer profile through a linked inbox conversation. Customer editing remains outside that suite.
 
 ## Conversation suites (Phase 3)
 
@@ -69,10 +69,20 @@ Fixtures: `tests/helpers/conversations.ts`.
 
 ### Browser (Playwright) tests
 
-Not configured. A realistic end-to-end flow (sign in, create a conversation, reply, add a note,
-change status) needs a real Clerk session, which cannot be automated without Clerk test
-credentials (Clerk "testing tokens" plus a dedicated test instance). Adding Playwright without that
-would only test the sign-in page. This is deferred, and the flow is covered layer by layer above.
+This local suite checks signed-out API access and follows a converted email through the review history, inbox and customer profile. It uses Clerk development authentication and an isolated browser context. It does not exercise password entry, MFA, or conversion writes. It runs separately from Vitest and CI.
+
+Use a dedicated Clerk development instance. Put its test keys in `.env` and keep the database and Redis settings in `.env.sandbox`. Start the sandbox services. The authenticated walkthrough expects the existing converted Test 001 fixture in the Resend sandbox organization, including its two audit records and the Sandbox Customer 001 profile. It does not seed, migrate or truncate databases. Never run the Vitest integration suite against this fixture.
+
+From the repository root using Bash or Git Bash, run the following after stopping any other Next.js development server in this checkout.
+
+```bash
+npx playwright install chromium
+bash scripts/sandbox-run.sh npm run test:browser
+```
+
+To use an installed Microsoft Edge instead of downloading Chromium, run `BROWSER_CHANNEL=msedge bash scripts/sandbox-run.sh npm run test:browser`.
+
+The runner starts Next.js on localhost port 3187 with AI and email credentials disabled. It creates a temporary Clerk test user, a temporary Clerk organization for instances requiring organization membership, and an administrator membership in the local sandbox. It removes all three during cleanup. If interrupted, verify cleanup in the development instance and sandbox database. The test uses no Resend credentials or public tunnel. Keep test results private because failure reports can contain page text.
 
 ### Test database safety
 
@@ -212,7 +222,7 @@ Regression `2b`/`2c` in `ai-tools.test.ts` and the staff-last cases in `prompts.
 - `src/features/widget/components/*.test.tsx`: widget states (loading, unavailable, welcome, create,
   sending/failed/retry with the same id, handoff, reconnecting, expired-session recovery), SSE parsing, and
   the settings form. `use-inbox-realtime.test.tsx`: stream + reconnect reconciliation.
-- Not covered: a real browser (no Playwright/Cypress is configured), the iframe loader, a real
+- Not covered: the widget in a real browser, the iframe loader, a real
   multi-instance Redis pub/sub run.
 
 ## Public widget isolation and browser check (Phase 7 follow-up)
