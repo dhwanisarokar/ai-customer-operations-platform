@@ -17,31 +17,32 @@ authentication headers or message bodies (a test marker is enough); say plainly 
 
 ## Observations
 
-| Id         | Expected (see plan)                         | Observed                                    | Time (UTC)          | Deviation                             | Evidence pointer (redacted) |
-| ---------- | ------------------------------------------- | ------------------------------------------- | ------------------- | ------------------------------------- | --------------------------- |
-| H-1        | held row, one fetch, ledger after           | HTTP 200, one held row and one ledger entry | 2026-12-21 13:46:02 | Fetch count unmeasured                | Test 001 below              |
-| H-2        | tampered/unsigned: 401, no side effects     | _not performed_                             |                     |                                       |                             |
-| H-3        | stale: 401                                  | _not performed_                             |                     |                                       |                             |
-| H-4        | oversize: 413                               | _not performed_                             |                     |                                       |                             |
-| H-5        | repeat: duplicate                           | HTTP 200, no new rows                       | 2026-12-21 13:50:42 | See Test 002                          | Test 002 below              |
-| H-6        | two notifications: one row                  | _not performed_                             |                     |                                       |                             |
-| H-7        | documented response shape                   | _not performed_                             |                     |                                       |                             |
-| H-8        | restricted key: 503, retried                | _not performed_                             |                     |                                       |                             |
-| H-9        | invalid key (400): 503, retried             | _not performed_                             |                     |                                       |                             |
-| H-10       | over quota (403): acknowledged              | _not performed_                             |                     |                                       |                             |
-| H-12       | only the documented request                 | _not performed_                             |                     |                                       |                             |
-| H-13..H-14 | plain text and HTML                         | _not performed_                             |                     |                                       |                             |
-| H-15       | attachment metadata only                    | PDF metadata stored                         | 2026-12-21 13:53:51 | Network and UI checks pending         | Test 003 below              |
-| H-16       | Unicode and long subject                    | Unicode preserved                           | 2026-12-21 13:55:51 | Long subject and raw encoding pending | Test 004 below              |
-| H-17       | automated mail                              | _not performed_                             |                     |                                       |                             |
-| H-18..H-23 | routing matrix                              | Pending                                     |                     |                                       |                             |
-| H-24       | unknown recipient                           | IGNORED, unknown_recipient                  | 2026-12-21 13:57:31 | Mixed To and Cc                       | Test 005 below              |
-| H-25..H-26 | disabled address and spoofed To             | _not performed_                             |                     |                                       |                             |
-| H-27       | staff access and classification             | ADMIN service check passed                  | 2026-12-21 14:02:31 | Member and HTTP checks pending        | Test 006 below              |
-| H-28       | cross-organization access                   | _not performed_                             |                     |                                       |                             |
-| H-29       | concurrent conversion and retry             | One linked set of records                   | 2026-12-21 14:02:32 | Service layer only                    | Test 006 below              |
-| H-30..H-31 | existing address and post-conversion replay | _not performed_                             |                     |                                       |                             |
-| H-32       | delivery, suppression and send counts       | All stayed at zero                          | 2026-12-21 14:02:32 |                                       | Test 006 below              |
+| Id         | Expected (see plan)                     | Observed                                    | Time (UTC)          | Deviation                             | Evidence pointer (redacted) |
+| ---------- | --------------------------------------- | ------------------------------------------- | ------------------- | ------------------------------------- | --------------------------- |
+| H-1        | held row, one fetch, ledger after       | HTTP 200, one held row and one ledger entry | 2026-12-21 13:46:02 | Fetch count unmeasured                | Test 001 below              |
+| H-2        | tampered/unsigned: 401, no side effects | _not performed_                             |                     |                                       |                             |
+| H-3        | stale: 401                              | _not performed_                             |                     |                                       |                             |
+| H-4        | oversize: 413                           | _not performed_                             |                     |                                       |                             |
+| H-5        | repeat: duplicate                       | HTTP 200, no new rows                       | 2026-12-21 13:50:42 | See Test 002                          | Test 002 below              |
+| H-6        | two notifications: one row              | _not performed_                             |                     |                                       |                             |
+| H-7        | documented response shape               | _not performed_                             |                     |                                       |                             |
+| H-8        | restricted key: 503, retried            | _not performed_                             |                     |                                       |                             |
+| H-9        | invalid key (400): 503, retried         | _not performed_                             |                     |                                       |                             |
+| H-10       | over quota (403): acknowledged          | _not performed_                             |                     |                                       |                             |
+| H-12       | only the documented request             | _not performed_                             |                     |                                       |                             |
+| H-13..H-14 | plain text and HTML                     | _not performed_                             |                     |                                       |                             |
+| H-15       | attachment metadata only                | PDF metadata stored                         | 2026-12-21 13:53:51 | Network and UI checks pending         | Test 003 below              |
+| H-16       | Unicode and long subject                | Unicode preserved                           | 2026-12-21 13:55:51 | Long subject and raw encoding pending | Test 004 below              |
+| H-17       | automated mail                          | _not performed_                             |                     |                                       |                             |
+| H-18..H-23 | routing matrix                          | Pending                                     |                     |                                       |                             |
+| H-24       | unknown recipient                       | IGNORED, unknown_recipient                  | 2026-12-21 13:57:31 | Mixed To and Cc                       | Test 005 below              |
+| H-25..H-26 | disabled address and spoofed To         | _not performed_                             |                     |                                       |                             |
+| H-27       | staff access and classification         | ADMIN passed, simulated MEMBER read denied  | 2026-12-21 14:02:31 | Member write and HTTP checks pending  | Test 006 and access checks  |
+| H-28       | cross-organization access               | Matched unknown ID error (404)              | 2026-12-21          | Simulated ADMIN context               | Access checks below         |
+| H-29       | concurrent conversion and retry         | One linked set of records                   | 2026-12-21 14:02:32 | Service layer only                    | Test 006 below              |
+| H-30       | existing address                        | _not performed_                             |                     |                                       |                             |
+| H-31       | post-conversion replay                  | HTTP 200, no duplicate records              | 2026-12-21 14:09:39 | Response body not logged              | Test 007 below              |
+| H-32       | delivery, suppression and send counts   | All stayed at zero                          | 2026-12-21 14:02:32 |                                       | Test 006 below              |
 
 ### H-1, Test 001
 
@@ -64,6 +65,14 @@ At 13:55:51.268 UTC on 2026-12-21, one held message matched Test 004. The stored
 On 2026-12-21 UTC the operator approved conversion of Test 001. A local ADMIN fixture with no Clerk login used the stored organization membership and the application services. Viewing created no records. Classification as LEGITIMATE at 14:02:31.873 added one audit entry. Two concurrent new_customer requests produced one conversion at 14:02:32.045 and one repeated result. A subsequent retry returned the same customer, conversation and message IDs. The two audit entries both identified the sandbox admin.
 
 The original body matched the customer message in one human-handled email conversation with one inbound email record. No outbound emails, delivery receipts or suppressions were created. The runner had no Resend credentials. The initial CommonJS-only loader failed to resolve the dynamic automation import. With the full tsx loader, the application reconciler published all three pending events with zero failures. Browser sign-in and live UI behavior remain untested.
+
+### Access checks after Test 006
+
+On 2026-12-21 the sandbox administrator read the converted Test 001 record. A simulated member received service errors with status 403 for both list and detail. A simulated administrator from another organization received identical 404 status, code and message for Test 001 and an unknown ID. These read-only checks did not exercise Clerk or HTTP.
+
+### H-31, Test 007
+
+The operator replayed Test 001 after conversion. At 14:09:39 UTC on 2026-12-21 (forwarder log modification time), the forwarder recorded HTTP 200 in 25 ms for a 449-byte request. The forwarder did not record the response body or notification ID. The sandbox still had one converted Test 001 with the same customer, conversation and message IDs recorded in its original conversion audit. There was one inbound email record and exactly two review actions (classify and convert). No webhook ledger entries appeared after conversion. All three domain events were published and there were zero outbound emails, delivery events or suppressions.
 
 ## Sender-authentication findings
 
