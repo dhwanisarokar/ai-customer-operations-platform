@@ -137,6 +137,15 @@ describe("ConversationTimeline: email delivery state", () => {
         ]}
       />,
     );
+  it("shows inbound file details without a download link", () => {
+    render1(null, {
+      senderType: "CUSTOMER",
+      sender: null,
+      emailAttachments: [{ filename: "invoice.pdf", contentType: "application/pdf", size: 34989 }],
+    });
+    expect(screen.getByLabelText("Attachments")).toHaveTextContent("invoice.pdf");
+    expect(screen.queryByRole("link", { name: /invoice.pdf/ })).toBeNull();
+  });
   const line = () => screen.getByLabelText(/^email delivery:/i);
 
   it.each([

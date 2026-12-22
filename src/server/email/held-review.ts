@@ -1,3 +1,4 @@
+import { attachmentsOf, type AttachmentInfo } from "./inbound-content";
 import { isUniqueViolation } from "@/db/errors";
 import { transaction } from "@/db/client";
 import type {
@@ -45,8 +46,6 @@ const log = createLogger("email-held-review");
  * 409. Every successful transition writes one append-only audit row in the same transaction.
  */
 
-export type HeldAttachmentInfo = { filename: string; contentType: string; size: number };
-
 export type HeldSummary = {
   id: string;
   reason: string;
@@ -86,22 +85,12 @@ export type HeldDetail = HeldSummary & {
   /** Plain text only (the platform never stores or serves the message's HTML). Show it as text, never as markup. */
   body: string;
   bodyFormat: "text";
-  attachments: HeldAttachmentInfo[];
+  attachments: AttachmentInfo[];
   senderAuth: { spf: string; dkim: string; detail: unknown };
   reviewedByUserId: string | null;
   linkedMessageId: string | null;
   history: HeldHistoryEntry[];
 };
-
-function attachmentsOf(value: unknown): HeldAttachmentInfo[] {
-  if (!Array.isArray(value)) return [];
-  return value.flatMap((item): HeldAttachmentInfo[] => {
-    if (typeof item !== "object" || item === null) return [];
-    const { filename, contentType, size } = item as Record<string, unknown>;
-    if (typeof filename !== "string" || typeof contentType !== "string") return [];
-    return [{ filename, contentType, size: typeof size === "number" ? size : 0 }];
-  });
-}
 
 function toSummary(row: {
   id: string;

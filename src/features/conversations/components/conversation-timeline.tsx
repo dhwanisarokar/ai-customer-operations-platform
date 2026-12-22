@@ -1,3 +1,5 @@
+import { EmailAttachments } from "@/features/email/components/email-attachments";
+import type { AttachmentInfo } from "@/server/email/inbound-content";
 import { CheckIcon, CircleHelpIcon, ClockIcon, TriangleAlertIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { dayLabel, formatTime } from "@/lib/format";
@@ -22,6 +24,7 @@ export type TimelineMessage = {
    * The PERSISTED delivery state of an outbound email (server data, EMAIL conversations only). Not to be confused with
    * `delivery` below, which is the browser-side state of the HTTP request that submitted the message.
    */
+  emailAttachments?: AttachmentInfo[];
   emailDelivery?: EmailDeliveryJson | null;
   /**
    * Delivery state of a message the current user just sent (UI state, never persisted).
@@ -167,6 +170,7 @@ function MessageBubble({
         {message.delivery ? <DeliveryIndicator state={message.delivery} /> : null}
       </header>
       <p className="text-sm wrap-break-word whitespace-pre-wrap">{message.body}</p>
+      {message.emailAttachments && <EmailAttachments files={message.emailAttachments} />}
       {isNote ? <p className="text-muted-foreground text-xs">Only visible to your team.</p> : null}
       {!isNote && !fromCustomer && !fromAi && message.emailDelivery ? (
         <EmailDeliveryLine delivery={message.emailDelivery} />

@@ -55,6 +55,23 @@ type HeldRecord = {
 };
 
 export const emailInboundRepository = {
+  attachmentsForMessages(
+    organizationId: string,
+    conversationId: string,
+    messageIds: string[],
+    db: Db = getDb(),
+  ) {
+    return db.emailMessage.findMany({
+      where: {
+        organizationId,
+        conversationId,
+        direction: "INBOUND",
+        messageId: { in: messageIds },
+      },
+      select: { messageId: true, attachments: true },
+    });
+  },
+
   /**
    * The organizations whose ENABLED, verified support address is one of `addresses`. This is the only way
    * an inbound email is routed: the recipient is looked up in trusted configuration.

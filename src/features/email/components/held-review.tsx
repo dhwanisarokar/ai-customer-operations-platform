@@ -1,6 +1,8 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Paperclip } from "lucide-react";
+import { EmailAttachments } from "./email-attachments";
 import Link from "next/link";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -94,7 +96,17 @@ export function HeldReview() {
                 className="hover:bg-muted aria-pressed:bg-accent block w-full border-t p-4 text-left"
                 onClick={() => select(m.id)}
               >
-                <span className="block truncate font-semibold">{m.subject || "(No subject)"}</span>
+                <span className="flex items-center gap-2 font-semibold">
+                  <span className="truncate">{m.subject || "(No subject)"}</span>
+                  {m.attachmentCount > 0 && (
+                    <span className="text-primary ml-auto inline-flex shrink-0 items-center gap-1 text-xs">
+                      <Paperclip aria-hidden size={14} />
+                      {m.attachmentCount === 1
+                        ? "1 attachment"
+                        : m.attachmentCount + " attachments"}
+                    </span>
+                  )}
+                </span>
                 <span className="block truncate">{m.fromAddress}</span>
                 <span className="text-muted-foreground text-xs">
                   {formatDateTime(m.receivedAt)} · {label(m.classification ?? m.status)}
@@ -170,9 +182,7 @@ function Review({ message: m }: { message: Message }) {
       >
         {m.body || "(Empty message)"}
       </div>
-      {m.attachments.length > 0 && (
-        <p>Attachments (metadata only) · {m.attachments.map((a) => a.filename).join(", ")}</p>
-      )}
+      <EmailAttachments files={m.attachments} />
       {m.history.length > 0 && (
         <details>
           <summary className="cursor-pointer font-medium">

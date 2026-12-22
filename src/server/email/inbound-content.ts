@@ -109,3 +109,13 @@ const SYSTEM_LOCAL_PARTS = new Set(["mailer-daemon", "postmaster"]);
 export function isSystemSender(address: string): boolean {
   return SYSTEM_LOCAL_PARTS.has(address.split("@")[0]);
 }
+
+export function attachmentsOf(value: unknown): AttachmentInfo[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item): AttachmentInfo[] => {
+    if (typeof item !== "object" || item === null) return [];
+    const { filename, contentType, size } = item as Record<string, unknown>;
+    if (typeof filename !== "string" || typeof contentType !== "string") return [];
+    return [{ filename, contentType, size: typeof size === "number" ? size : 0 }];
+  });
+}

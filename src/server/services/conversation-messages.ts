@@ -1,3 +1,5 @@
+import { attachmentsOf, type AttachmentInfo } from "@/server/email/inbound-content";
+import { emailInboundRepository } from "@/server/repositories/email-inbound";
 import {
   publishRecordedEvents,
   recordDomainEvent,
@@ -353,13 +355,12 @@ export async function listMessages(
   };
 }
 
-export type MessageWithDelivery = MessageRow & { emailDelivery?: MessageDeliveryDto | null };
+export type MessageWithDelivery = MessageRow & {
+  emailAttachments?: AttachmentInfo[];
+  emailDelivery?: MessageDeliveryDto | null;
+};
 
-/**
- * Attaches the persisted delivery state (`emailDelivery`) of outbound emails to the messages of an EMAIL conversation. Other channels
- * get no `delivery` at all, so their payloads are exactly what they were. One organization- and conversation-scoped
- * query; nothing is read for a conversation that is not an email conversation.
- */
+/** Staff email views only. Fetch delivery state and inbound file metadata in batches. */
 async function withDelivery(
   organizationId: string,
   conversationId: string,
@@ -367,13 +368,18 @@ async function withDelivery(
   items: MessageRow[],
 ): Promise<MessageWithDelivery[]> {
   if (channel !== "EMAIL") return items;
-  const rows = await outboundEmailRepository.deliveryForMessages(
-    organizationId,
-    conversationId,
-    items.map((item) => item.id),
-  );
+  const ids = items.map((item) => item.id);
+  const [rows, inbound] = await Promise.all([
+    outboundEmailRepository.deliveryForMessages(organizationId, conversationId, ids),
+    emailInboundRepository.attachmentsForMessages(organizationId, conversationId, ids),
+  ]);
+  const files = new Map(inbound.map((row) => [row.messageId, attachmentsOf(row.attachments)]));
   const byMessage = new Map(rows.map((row) => [row.messageId, toDeliveryDto(row)]));
-  return items.map((item) => ({ ...item, emailDelivery: byMessage.get(item.id) ?? null }));
+  return items.map((item) => ({
+    ...item,
+    ...(files.get(item.id)?.length ? { emailAttachments: files.get(item.id) } : {}),
+    emailDelivery: byMessage.get(item.id) ?? null,
+  }));
 }
 
 export async function listConversationEvents(

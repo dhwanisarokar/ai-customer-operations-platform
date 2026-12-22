@@ -123,3 +123,13 @@ it("keeps resolved messages read-only", async () => {
   expect(screen.queryByLabelText("Review action")).toBeNull();
   expect(screen.getByText("Open conversation")).toHaveAttribute("href", "/dashboard/inbox?c=c1");
 });
+
+it("identifies the held message with a file and shows its details", async () => {
+  await open({
+    attachmentCount: 1,
+    attachments: [{ filename: "invoice.pdf", contentType: "application/pdf", size: 34989 }],
+  });
+  expect(screen.getByRole("button", { name: /1 attachment/i })).toBeTruthy();
+  expect(screen.getByText("invoice.pdf")).toBeTruthy();
+  expect(screen.getByText(/34.2 KB/)).toBeTruthy();
+});
