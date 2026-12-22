@@ -23,6 +23,7 @@
     "worker": "tsx scripts/automation-worker.ts",
     "email:resolve-unknown": "tsx scripts/resolve-unknown-email.ts",
     "email:check-config": "tsx scripts/check-email-config.ts",
+    "email:build-receiver": "node scripts/build-email-receiver.mjs",
     "bench:automation": "tsx scripts/automation-latency.ts",
     "test:browser": "playwright test"
   },
@@ -63,6 +64,7 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "@vitejs/plugin-react": "^6.1.2",
+    "esbuild": "0.28.2",
     "eslint": "^9",
     "eslint-config-next": "16.3.8",
     "eslint-config-prettier": "^10.1.8",
