@@ -27,6 +27,7 @@ export function ConversationList({ conversations, selectedId, hrefFor }: Props) 
               aria-current={selected ? "true" : undefined}
               className={cn(
                 "focus-visible:ring-ring flex flex-col gap-1 px-3 py-3 outline-none focus-visible:ring-2 focus-visible:ring-inset",
+                conversation.humanRequestedAt && "border-destructive border-l-4",
                 selected ? "bg-accent" : "hover:bg-muted/60",
               )}
             >
@@ -66,6 +67,7 @@ export function ConversationList({ conversations, selectedId, hrefFor }: Props) 
                 <ConversationPriorityBadge priority={conversation.priority} />
                 <ConversationOriginBadges
                   channel={conversation.channel}
+                  handlingMode={conversation.handlingMode}
                   humanRequestedAt={conversation.humanRequestedAt}
                 />
                 <span className="text-muted-foreground ml-auto truncate text-xs">

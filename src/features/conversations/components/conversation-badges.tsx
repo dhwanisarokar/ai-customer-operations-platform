@@ -1,3 +1,5 @@
+import { Mail, MessagesSquare, Globe, PanelsTopLeft, Hand, UserRound, Bot } from "lucide-react";
+import type { ConversationJson } from "../api/types";
 import { Badge } from "@/components/ui/badge";
 import { priorityLabel, statusLabel } from "../event-text";
 
@@ -25,19 +27,45 @@ export function ConversationPriorityBadge({
   return <Badge variant={PRIORITY_VARIANT[priority]}>{priorityLabel(priority)}</Badge>;
 }
 
-/** Where the conversation came from, and whether the visitor asked for a person (web chat handoff). */
+export const CHANNELS = {
+  EMAIL: { label: "Email", icon: Mail },
+  WEB_CHAT: { label: "Web chat", icon: MessagesSquare },
+  PORTAL: { label: "Portal", icon: Globe },
+  IN_APP: { label: "In-app", icon: PanelsTopLeft },
+} satisfies Record<ConversationJson["channel"], { label: string; icon: typeof Mail }>;
+
 export function ConversationOriginBadges({
   channel,
   humanRequestedAt,
+  handlingMode,
 }: {
-  channel: string;
+  channel: ConversationJson["channel"];
   humanRequestedAt: string | Date | null;
+  handlingMode?: ConversationJson["handlingMode"];
 }) {
+  const { label, icon: Icon } = CHANNELS[channel];
   return (
     <>
-      {humanRequestedAt ? <Badge variant="destructive">Wants a person</Badge> : null}
-      {channel === "WEB_CHAT" ? <Badge variant="secondary">Web chat</Badge> : null}
-      {channel === "PORTAL" ? <Badge variant="secondary">Portal</Badge> : null}
+      <Badge variant="outline">
+        <Icon aria-hidden />
+        {label}
+      </Badge>
+      {humanRequestedAt ? (
+        <Badge variant="destructive">
+          <Hand aria-hidden />
+          Wants a person
+        </Badge>
+      ) : handlingMode === "AI" ? (
+        <Badge variant="secondary">
+          <Bot aria-hidden />
+          AI handling
+        </Badge>
+      ) : handlingMode === "HUMAN" ? (
+        <Badge variant="secondary">
+          <UserRound aria-hidden />
+          Human handling
+        </Badge>
+      ) : null}
     </>
   );
 }

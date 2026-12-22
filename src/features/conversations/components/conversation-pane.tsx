@@ -209,7 +209,7 @@ export function ConversationPane({
       className="border-border bg-card flex h-full min-h-0 flex-col overflow-hidden rounded-xl border"
     >
       <header className="border-border flex shrink-0 flex-col gap-2 border-b p-3 md:gap-3 md:p-4">
-        <div className="flex items-start justify-between gap-3">
+        <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
             <h2 className="truncate text-lg font-semibold">{conversation.subject}</h2>
             <p className="text-muted-foreground truncate text-sm md:break-words md:whitespace-normal">
@@ -223,7 +223,7 @@ export function ConversationPane({
               {" · "}started {formatDateTime(conversation.createdAt)}
             </p>
           </div>
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <ConversationStatusBadge status={conversation.status} />
             <ConversationPriorityBadge priority={conversation.priority} showNormal />
             <ConversationOriginBadges

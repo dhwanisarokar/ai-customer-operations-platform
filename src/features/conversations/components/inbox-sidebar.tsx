@@ -1,3 +1,4 @@
+import type { ListConversationsQuery } from "../schemas";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
 import { INBOX_VIEWS, type InboxViewId } from "../inbox-params";
@@ -5,11 +6,13 @@ import { inboxHref } from "../inbox-params";
 
 /** View links (Open, Pending, Assigned to me, ...). Each view maps to a server-side filter. */
 export function InboxSidebar({
+  channel,
   view,
   q,
   customer,
   compact = false,
 }: {
+  channel?: ListConversationsQuery["channel"];
   view: InboxViewId;
   q: string;
   customer?: string | null;
@@ -26,7 +29,7 @@ export function InboxSidebar({
         return (
           <Link
             key={item.id}
-            href={inboxHref({ q, customer }, { view: item.id })}
+            href={inboxHref({ q, customer, channel }, { view: item.id })}
             aria-current={active ? "page" : undefined}
             className={cn(
               "rounded-md px-3 py-1.5 text-sm whitespace-nowrap transition-colors",

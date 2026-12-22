@@ -32,6 +32,13 @@ export const conversation = (overrides: Partial<ConversationJson> = {}): Convers
 });
 
 export const conversationList = (items: ConversationJson[]): ConversationListResponse => ({
+  channelCounts: items.reduce(
+    (counts, item) => {
+      counts[item.channel]++;
+      return counts;
+    },
+    { EMAIL: 0, IN_APP: 0, PORTAL: 0, WEB_CHAT: 0 },
+  ),
   items,
   page: 1,
   pageSize: 25,

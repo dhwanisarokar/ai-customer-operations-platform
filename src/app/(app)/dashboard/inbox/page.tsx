@@ -36,6 +36,7 @@ export default async function InboxPage({
 
   const result = await listConversations(ctx, params.query);
   const current = {
+    channel: params.query.channel,
     view: params.view,
     q: params.q,
     page: params.page,
@@ -67,6 +68,9 @@ export default async function InboxPage({
         </div>
         <div className="flex items-center gap-2">
           <form method="get" action="/dashboard/inbox" role="search" className="flex gap-2">
+            {params.query.channel && (
+              <input type="hidden" name="channel" value={params.query.channel} />
+            )}
             {params.view !== "open" ? (
               <input type="hidden" name="view" value={params.view} />
             ) : null}
@@ -103,7 +107,7 @@ export default async function InboxPage({
         >
           Showing conversations for one customer.{" "}
           <Link
-            href={inboxHref({ ...current, c: null }, { customer: null })}
+            href={inboxHref({ ...current, c: null }, { customer: null, page: 1 })}
             className="text-foreground underline underline-offset-4"
           >
             Show all
@@ -115,14 +119,25 @@ export default async function InboxPage({
           below md: list OR conversation. Every pane scrolls on its own; the page does not. */}
       <div className="grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)] gap-4 md:grid-cols-[minmax(18rem,22rem)_minmax(0,1fr)] 2xl:grid-cols-[13rem_minmax(20rem,26rem)_minmax(0,1fr)]">
         <aside className="hidden min-h-0 overflow-y-auto 2xl:block">
-          <InboxSidebar view={params.view} q={params.q} customer={params.customerId} />
+          <InboxSidebar
+            channel={params.query.channel}
+            view={params.view}
+            q={params.q}
+            customer={params.customerId}
+          />
         </aside>
 
         <div
           className={cn("flex min-h-0 min-w-0 flex-col gap-3", hasSelection && "hidden md:flex")}
         >
           <div className="shrink-0 overflow-x-auto 2xl:hidden">
-            <InboxSidebar view={params.view} q={params.q} customer={params.customerId} compact />
+            <InboxSidebar
+              channel={params.query.channel}
+              view={params.view}
+              q={params.q}
+              customer={params.customerId}
+              compact
+            />
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto">
             <ConversationListView

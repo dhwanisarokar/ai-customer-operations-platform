@@ -1,5 +1,9 @@
 import { z } from "zod";
-import { listConversationsQuerySchema, type ListConversationsQuery } from "./schemas";
+import {
+  CONVERSATION_CHANNELS,
+  listConversationsQuerySchema,
+  type ListConversationsQuery,
+} from "./schemas";
 
 export const INBOX_VIEWS = [
   { id: "open", label: "Open", params: { status: "OPEN" } },
@@ -43,6 +47,7 @@ export function parseInboxParams(raw: Record<string, string>): InboxParams {
   const base = INBOX_VIEWS.find((candidate) => candidate.id === view)!.params;
   const parsed = listConversationsQuerySchema.safeParse({
     ...base,
+    channel: z.enum(CONVERSATION_CHANNELS).optional().catch(undefined).parse(raw.channel),
     ...(raw.q ? { q: raw.q } : {}),
     ...(raw.page ? { page: raw.page } : {}),
     ...(raw.customer ? { customerId: raw.customer } : {}),
@@ -63,6 +68,7 @@ export function parseInboxParams(raw: Record<string, string>): InboxParams {
 /** Builds an /dashboard/inbox URL from current params plus overrides (undefined removes a key). */
 export function inboxHref(
   current: {
+    channel?: ListConversationsQuery["channel"] | null;
     view?: string;
     q?: string;
     page?: number | string;
@@ -70,6 +76,7 @@ export function inboxHref(
     customer?: string | null;
   },
   patch: Partial<{
+    channel: ListConversationsQuery["channel"] | null;
     view: string;
     q: string;
     page: number | string;
@@ -80,6 +87,7 @@ export function inboxHref(
   const merged = { ...current, ...patch };
   const search = new URLSearchParams();
   if (merged.view && merged.view !== DEFAULT_VIEW) search.set("view", merged.view);
+  if (merged.channel) search.set("channel", merged.channel);
   if (merged.q) search.set("q", merged.q);
   if (merged.page && String(merged.page) !== "1") search.set("page", String(merged.page));
   if (merged.customer) search.set("customer", merged.customer);

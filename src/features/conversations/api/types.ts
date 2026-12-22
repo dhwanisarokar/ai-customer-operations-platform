@@ -1,3 +1,4 @@
+import type { listConversations } from "@/server/services/conversations";
 import type { Serialized } from "@/lib/query/serialize";
 import type { Page } from "@/server/http/pagination";
 import type { ConversationEventRecord } from "@/server/repositories/conversation-events";
@@ -7,7 +8,7 @@ import type { listMessages } from "@/server/services/conversation-messages";
 import type { listMembers } from "@/server/services/memberships";
 
 export type ConversationJson = Serialized<ConversationDto>;
-export type ConversationListResponse = Serialized<Page<ConversationDto>>;
+export type ConversationListResponse = Serialized<Awaited<ReturnType<typeof listConversations>>>;
 export type ConversationDetailResponse = { conversation: ConversationJson };
 export type MessagesResponse = Serialized<Awaited<ReturnType<typeof listMessages>>>;
 export type MessageJson = MessagesResponse["items"][number];

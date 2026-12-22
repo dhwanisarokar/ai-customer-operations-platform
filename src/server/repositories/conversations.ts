@@ -269,9 +269,9 @@ export const conversationsRepository = {
     userId: string,
     query: ListConversationsQuery,
     db: Db = getDb(),
-  ): Promise<{ items: ConversationDto[]; total: number }> {
+  ) {
     const where = buildWhere(organizationId, userId, query);
-    const [rows, total] = await Promise.all([
+    const [rows, groups] = await Promise.all([
       db.conversation.findMany({
         where,
         orderBy: [{ [query.sort]: query.order }, { id: query.order }],
@@ -279,9 +279,25 @@ export const conversationsRepository = {
         take: query.pageSize,
         select: conversationSelect(userId),
       }),
-      db.conversation.count({ where }),
+      db.conversation.groupBy({
+        by: ["channel"],
+        where: query.channel
+          ? buildWhere(organizationId, userId, { ...query, channel: undefined })
+          : where,
+        _count: { _all: true },
+      }),
     ]);
-    return { items: rows.map(toConversationDto), total };
+    const channelCounts: Record<ConversationChannel, number> = {
+      EMAIL: 0,
+      WEB_CHAT: 0,
+      PORTAL: 0,
+      IN_APP: 0,
+    };
+    for (const group of groups) channelCounts[group.channel] = group._count._all;
+    const total = query.channel
+      ? channelCounts[query.channel]
+      : Object.values(channelCounts).reduce((sum, n) => sum + n, 0);
+    return { items: rows.map(toConversationDto), total, channelCounts };
   },
 
   async listForCustomer(

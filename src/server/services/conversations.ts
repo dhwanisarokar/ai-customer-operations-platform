@@ -15,7 +15,7 @@ import type { OrganizationContext } from "@/server/auth/context";
 import { ConflictError, ForbiddenError, NotFoundError } from "@/server/errors";
 import { timestampSequence } from "./clock";
 import { actorEvent, actorUserId, NO_USER_ID, type Actor } from "./actors";
-import { toPage, type Page } from "@/server/http/pagination";
+import { toPage } from "@/server/http/pagination";
 import { conversationEventsRepository } from "@/server/repositories/conversation-events";
 import { conversationMessagesRepository } from "@/server/repositories/conversation-messages";
 import {
@@ -219,17 +219,14 @@ export async function getConversation(
   return conversation;
 }
 
-export async function listConversations(
-  ctx: OrganizationContext,
-  query: ListConversationsQuery,
-): Promise<Page<ConversationDto>> {
+export async function listConversations(ctx: OrganizationContext, query: ListConversationsQuery) {
   ctx.require("view_conversations");
-  const { items, total } = await conversationsRepository.list(
+  const { items, total, channelCounts } = await conversationsRepository.list(
     ctx.organization.id,
     ctx.user.id,
     query,
   );
-  return toPage(items, total, query);
+  return { ...toPage(items, total, query), channelCounts };
 }
 
 /** Latest conversations of one customer, for the Customer 360 page. */
