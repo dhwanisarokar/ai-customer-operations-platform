@@ -11,10 +11,9 @@ export default async function WidgetSettingsPage() {
   return (
     <main className="mx-auto flex w-full max-w-2xl flex-col gap-6 px-6 py-8">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Web chat</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">Channels</h1>
         <p className="text-muted-foreground text-sm">
-          Let visitors on your website message your team. Conversations appear in the inbox, and
-          replies are written by your team (the AI only drafts suggestions for you to review).
+          Manage web chat, customer portal and email settings for this organization.
         </p>
       </div>
       {ctx.can("manage_widget") ? (

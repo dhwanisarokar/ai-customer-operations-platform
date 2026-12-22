@@ -111,17 +111,17 @@ export default async function InboxPage({
         </p>
       ) : null}
 
-      {/* lg: filters | list | conversation. md: list | conversation (filters become a compact row).
+      {/* 2xl: filters | list | conversation. md: list | conversation (filters become a compact row).
           below md: list OR conversation. Every pane scrolls on its own; the page does not. */}
-      <div className="grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)] gap-4 md:grid-cols-[minmax(18rem,22rem)_minmax(0,1fr)] lg:grid-cols-[13rem_minmax(20rem,26rem)_minmax(0,1fr)]">
-        <aside className="hidden min-h-0 overflow-y-auto lg:block">
+      <div className="grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)] gap-4 md:grid-cols-[minmax(18rem,22rem)_minmax(0,1fr)] 2xl:grid-cols-[13rem_minmax(20rem,26rem)_minmax(0,1fr)]">
+        <aside className="hidden min-h-0 overflow-y-auto 2xl:block">
           <InboxSidebar view={params.view} q={params.q} customer={params.customerId} />
         </aside>
 
         <div
           className={cn("flex min-h-0 min-w-0 flex-col gap-3", hasSelection && "hidden md:flex")}
         >
-          <div className="shrink-0 overflow-x-auto lg:hidden">
+          <div className="shrink-0 overflow-x-auto 2xl:hidden">
             <InboxSidebar view={params.view} q={params.q} customer={params.customerId} compact />
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto">

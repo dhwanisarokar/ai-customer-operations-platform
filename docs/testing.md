@@ -69,7 +69,7 @@ Fixtures: `tests/helpers/conversations.ts`.
 
 ### Browser (Playwright) tests
 
-This local suite checks signed-out API access and follows a converted email through the review history, inbox and customer profile. It uses Clerk development authentication and an isolated browser context. It does not exercise password entry, MFA, or conversion writes. It runs separately from Vitest and CI.
+This local suite checks signed-out API access, the dashboard period selector, mobile navigation and the Team page. It then follows a converted email through the review history, inbox and customer profile. It uses Clerk development authentication and an isolated browser context. It does not exercise password entry, MFA, or conversion writes. It runs separately from Vitest and CI.
 
 Use a dedicated Clerk development instance. Put its test keys in `.env` and keep the database and Redis settings in `.env.sandbox`. Start the sandbox services. The authenticated walkthrough expects the existing converted Test 001 fixture in the Resend sandbox organization, including its two audit records and the Sandbox Customer 001 profile. It does not seed, migrate or truncate databases. Never run the Vitest integration suite against this fixture.
 

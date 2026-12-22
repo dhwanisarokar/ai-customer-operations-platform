@@ -65,7 +65,35 @@ test("reviewer can trace a converted email to its conversation and customer", as
       );
       await test.step("Sign in with Clerk", async () => {
         await clerk.signIn({ page, emailAddress });
-        await page.goto("/dashboard/inbox");
+        await page.goto("/dashboard");
+        await expect(page.getByRole("heading", { name: "Overview", exact: true })).toBeVisible();
+      });
+      await test.step("Explore dashboard analytics and mobile navigation", async () => {
+        const main = page.getByRole("main");
+        await expect(main.getByRole("heading", { name: "Recent conversations" })).toBeVisible();
+        await expect(
+          page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Overview" }),
+        ).toHaveAttribute("aria-current", "page");
+        await main.getByRole("button", { name: "30 days" }).click();
+        await expect(main.getByText(/New conversations .* Last 30 days/)).toBeVisible();
+        await page.setViewportSize({ width: 390, height: 844 });
+        await expect(page.getByRole("button", { name: "Open menu" })).toBeVisible();
+        expect(await main.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+        await page.getByRole("button", { name: "Open menu" }).click();
+        const panel = page.getByRole("dialog", { name: "Workspace navigation" });
+        await expect(panel).toBeVisible();
+        await page.keyboard.press("Escape");
+        await expect(panel).toBeHidden();
+        await page.getByRole("button", { name: "Open menu" }).click();
+        await panel.getByRole("link", { name: "Team", exact: true }).click();
+        await expect(page.getByRole("heading", { name: "Team", exact: true })).toBeVisible();
+        await expect(panel).toBeHidden();
+        await page.setViewportSize({ width: 1280, height: 850 });
+        await page
+          .getByRole("navigation", { name: "Main" })
+          .getByRole("link", { name: "Overview" })
+          .click();
+        await main.getByRole("link", { name: /^[\d,]+ Open$/ }).click();
         await expect(page.getByRole("heading", { name: "Inbox", exact: true })).toBeVisible();
       });
       await test.step("Inspect the converted email and audit history", async () => {

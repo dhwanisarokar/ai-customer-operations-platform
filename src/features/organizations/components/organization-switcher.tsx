@@ -1,7 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import {
   Select,
   SelectContent,
@@ -23,31 +22,40 @@ export function OrganizationSwitcher({
   organizations: Option[];
   activeId: string;
 }) {
-  const router = useRouter();
-  const [pending, startTransition] = useTransition();
+  const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const items = organizations.map((o) => ({ value: o.id, label: o.name }));
 
   async function switchTo(organizationId: string | null) {
     if (!organizationId || organizationId === activeId) return;
     setError(null);
-    const response = await fetch("/api/me/active-organization", {
-      method: "PUT",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ organizationId }),
-    });
-    if (!response.ok) {
+    setPending(true);
+    try {
+      const response = await fetch("/api/me/active-organization", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ organizationId }),
+      });
+      if (!response.ok) {
+        throw new Error();
+      }
+      // A fresh document discards the per-tab QueryClient and old organization subscriptions.
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+      window.location.assign("/dashboard");
+    } catch {
       setError("Could not switch organization. Please try again.");
-      return;
+      setPending(false);
     }
-    startTransition(() => router.refresh());
   }
 
   return (
     <div className="flex flex-col gap-1">
       <Select items={items} value={activeId} onValueChange={switchTo} disabled={pending}>
-        <SelectTrigger aria-label="Switch organization" className="w-56">
-          <SelectValue />
+        <SelectTrigger
+          aria-label="Switch organization"
+          className="w-full min-w-0 border-white/20 bg-white/10 text-white hover:bg-white/15 data-[size=default]:h-10"
+        >
+          <SelectValue className="min-w-0 truncate" />
         </SelectTrigger>
         <SelectContent>
           {items.map((item) => (
@@ -58,7 +66,7 @@ export function OrganizationSwitcher({
         </SelectContent>
       </Select>
       {error ? (
-        <p role="alert" className="text-destructive text-sm">
+        <p role="alert" className="text-sm text-red-200">
           {error}
         </p>
       ) : null}

@@ -1,44 +1,72 @@
 "use client";
 
+import {
+  BookOpen,
+  Building2,
+  Inbox,
+  LayoutDashboard,
+  MessagesSquare,
+  Users,
+  Workflow,
+} from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
 
-export const DASHBOARD_LINKS = [
-  { href: "/dashboard", label: "Overview", exact: true },
-  { href: "/dashboard/inbox", label: "Inbox", exact: false },
-  { href: "/dashboard/customers", label: "Customers", exact: false },
-  { href: "/dashboard/knowledge", label: "Knowledge", exact: false },
-  { href: "/dashboard/automations", label: "Automations", exact: false },
-  { href: "/dashboard/widget", label: "Web chat", exact: false },
-] as const;
+const groups = [
+  {
+    name: "Workspace",
+    links: [
+      { href: "/dashboard", label: "Overview", icon: LayoutDashboard },
+      { href: "/dashboard/inbox", label: "Inbox", icon: Inbox },
+      { href: "/dashboard/customers", label: "Customers", icon: Users },
+    ],
+  },
+  {
+    name: "Tools",
+    links: [
+      { href: "/dashboard/knowledge", label: "Knowledge base", icon: BookOpen },
+      { href: "/dashboard/automations", label: "Automations", icon: Workflow },
+      { href: "/dashboard/widget", label: "Channels", icon: MessagesSquare },
+    ],
+  },
+  { name: "Organization", links: [{ href: "/dashboard/team", label: "Team", icon: Building2 }] },
+];
 
-export function isActiveLink(pathname: string, href: string, exact: boolean) {
-  return exact ? pathname === href : pathname.startsWith(href);
-}
-
-export function DashboardNav() {
+export function DashboardNav({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname();
   return (
-    <nav aria-label="Main" className="flex items-center gap-1">
-      {DASHBOARD_LINKS.map(({ href, label, exact }) => {
-        const active = isActiveLink(pathname, href, exact);
-        return (
-          <Link
-            key={href}
-            href={href}
-            aria-current={active ? "page" : undefined}
-            className={cn(
-              "rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
-              active
-                ? "bg-accent text-accent-foreground"
-                : "text-muted-foreground hover:text-foreground",
-            )}
-          >
-            {label}
-          </Link>
-        );
-      })}
+    <nav aria-label="Main" className="flex-1 space-y-7 p-4">
+      {groups.map((group) => (
+        <div key={group.name}>
+          <p className="mb-2 px-3 text-[11px] font-semibold tracking-[0.14em] text-teal-100/65 uppercase">
+            {group.name}
+          </p>
+          <div className="space-y-1">
+            {group.links.map(({ href, label, icon: Icon }) => {
+              const active =
+                pathname === href || (href !== "/dashboard" && pathname.startsWith(href + "/"));
+              return (
+                <Link
+                  key={href}
+                  href={href}
+                  onClick={onNavigate}
+                  aria-current={active ? "page" : undefined}
+                  className={cn(
+                    "flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-teal-200",
+                    active
+                      ? "bg-teal-100 text-teal-950"
+                      : "text-white/80 hover:bg-white/10 hover:text-white",
+                  )}
+                >
+                  <Icon className="size-[18px]" aria-hidden="true" />
+                  {label}
+                </Link>
+              );
+            })}
+          </div>
+        </div>
+      ))}
     </nav>
   );
 }

@@ -11,6 +11,7 @@ The platform is designed around a key principle: **AI assists the support team; 
 ## Highlights
 
 - **Multi-tenant security:** Organization-scoped access control with OWNER, ADMIN, and MEMBER roles, backed by PostgreSQL constraints.
+- **Operations dashboard.** Open the matching inbox from any queue count, compare conversation volume by channel over 7 or 30 UTC days, and see how open and pending work is distributed across the team.
 - **Customer 360:** Customer profiles, tags, notes, and an activity timeline.
 - **Shared support inbox:** Conversations across in-app messaging, web chat, the customer portal, and the email foundation.
 - **Human-approved AI:** Gemini-powered, knowledge-grounded reply drafts with explicit human approval for customer-visible replies and state-changing tool actions.
