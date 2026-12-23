@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Paperclip } from "lucide-react";
 import { EmailAttachments } from "./email-attachments";
+import { HeldAiReviewPanel } from "./held-ai-review";
 import Link from "next/link";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -183,6 +184,9 @@ function Review({ message: m }: { message: Message }) {
         {m.body || "(Empty message)"}
       </div>
       <EmailAttachments files={m.attachments} source="held" messageId={m.id} />
+      {(m.status === "AWAITING_REVIEW" || m.status === "REVIEWED") && (
+        <HeldAiReviewPanel key={m.id} id={m.id} />
+      )}
       {m.history.length > 0 && (
         <details>
           <summary className="cursor-pointer font-medium">
