@@ -1,11 +1,12 @@
 import { Pool } from "pg";
+import { fetchReviewRecord } from "./resend-review";
 import { decodeSigningSecret, verifyResendWebhook } from "./resend-webhook";
 import { MAX_WEBHOOK_BODY_BYTES, readBodyWithLimit } from "./webhook-body";
 
 // Supplied by scripts/build-email-receiver.mjs for the isolated Vercel function.
 declare const SUPABASE_DATABASE_CA: string;
 
-type Result = "quarantined" | "duplicate" | "ignored" | "full";
+type Result = "quarantined" | "duplicate" | "ignored" | "full" | "held";
 type Enqueue = (key: string, ref: string) => Promise<Result>;
 let pool: Pool | undefined;
 
@@ -34,10 +35,18 @@ async function enqueue(key: string, ref: string): Promise<Result> {
     pool.on("error", () => console.error("Receiver database connection closed"));
   }
   const result = await pool.query("select inbound_private.enqueue($1, $2) as status", [key, ref]);
-  return result.rows[0]?.status;
+  const status = result.rows[0]?.status;
+  if (status !== "quarantined" || !process.env.EMAIL_PROVIDER_API_KEY) return status;
+  const record = await fetchReviewRecord(ref, process.env.EMAIL_PROVIDER_API_KEY);
+  const saved = await pool.query("select inbound_private.review($1,$2,$3::jsonb) as status", [
+    key,
+    ref,
+    JSON.stringify(record),
+  ]);
+  return saved.rows[0]?.status;
 }
 
-/** Only a signed pointer can enter the queue. No API key, mail content or outbound capability. */
+/** Queue before fetching. A transient failure returns 503 so a signed retry can resume. */
 export async function receive(request: Request, save: Enqueue = enqueue): Promise<Response> {
   if (request.method !== "POST")
     return new Response(null, { status: 405, headers: { Allow: "POST" } });
@@ -55,7 +64,12 @@ export async function receive(request: Request, save: Enqueue = enqueue): Promis
       return new Response(null, { status: verified.reason === "malformed" ? 400 : 401 });
     if (verified.kind !== "inbound") return Response.json({ status: "ignored" });
     const status = await save(verified.replayKey, verified.providerRef);
-    if (status === "quarantined" || status === "duplicate" || status === "ignored") {
+    if (
+      status === "quarantined" ||
+      status === "duplicate" ||
+      status === "ignored" ||
+      status === "held"
+    ) {
       return Response.json({ status });
     }
     return unavailable();

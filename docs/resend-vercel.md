@@ -2,7 +2,9 @@
 
 This deployment exposes one Node.js function at `POST /api/email/inbound`. It runs while the developer computer is off. The dashboard, Clerk, workers, and outbound mail stay outside this deployment. [Vercel Hobby](https://vercel.com/pricing) is for personal, non-commercial use within free limits.
 
-**This is a capture stage.** The production verification gate is still closed. A signed `email.received` saves only a notification key and provider email ID in `email_inbound_pending`. It cannot display new mail in Held email by itself. The provider must still have the message when the application fetches it. Complete [inbound verification](email-inbound-sandbox-verification.md) and run the configured reconciler before relying on this for support. See [acknowledgement semantics](email-inbound-acknowledgement.md). After activation, use the verified application's webhook for new deliveries.
+**Review-only mode** saves a signed notification in `email_inbound_pending`, fetches its message from Resend and stores eligible mail in **Inbox → Held email**. A staff member decides whether to convert it. The receiver has no path to send, match customers or create conversations. The general application's [production verification gate](email-inbound-sandbox-verification.md) remains closed.
+
+Routing uses one explicitly configured organization and a single matching `received_for` envelope recipient. To and Cc are display fields. The receiver ignores automated messages, loops, unsupported recipients and permanently unreadable mail. It stores plain text and attachment metadata only. The database records the outcome, resolves the notification and inserts any held message in one transaction.
 
 ## 1. Prepare the database
 
@@ -13,6 +15,14 @@ This deployment exposes one Node.js function at `POST /api/email/inbound`. It ru
 
    ```text
    postgresql://email_receiver.PROJECT_REF:ENCODED_PASSWORD@POOLER_HOST:6543/postgres
+   ```
+
+5. For review-only processing, run [resend-review.sql](../scripts/sql/resend-review.sql) once as the table owner. Bind the verified support address to its intended organization using the following template. Check that exactly one row was inserted. The receiver cannot modify this mapping. Conflicting or disabled application email settings block processing.
+
+   ```sql
+   INSERT INTO inbound_private.review_route (recipient, org)
+   SELECT 'support@example.test', id FROM public.organizations
+   WHERE slug = 'your-organization';
    ```
 
 ## 2. Build and link the isolated project
@@ -30,16 +40,18 @@ npx vercel link
 
 Choose your personal Hobby account, create a new project, use the current directory and the **Other** framework preset. Keep the build and output settings at their defaults. The build produces a [Node.js function](https://vercel.com/docs/functions/runtimes/node-js) and a minimal package manifest. Verify the project name in `.vercel/project.json` before deploying.
 
-## 3. Add two production secrets and deploy
+## 3. Add production secrets and deploy
 
 Use the [Vercel CLI prompts](https://vercel.com/docs/cli/env) below or Project Settings → Environment Variables. Keep the secrets scoped to Production.
 
 - `INBOUND_DATABASE_URL` holds the restricted receiver URL from step 1.
 - `EMAIL_WEBHOOK_SECRET` holds the signing secret for the existing Resend webhook. Find it on that webhook's details page. Do not use the Resend API key.
+- `EMAIL_PROVIDER_API_KEY` enables review-only processing after the mailbox is bound. Resend requires a full-access key to retrieve received mail. Keep it sensitive and scoped to this receiver. Omitting it enables capture only, which stores notification identifiers without fetching messages.
 
 ```powershell
-npx vercel env add INBOUND_DATABASE_URL --environment production
-npx vercel env add EMAIL_WEBHOOK_SECRET --environment production
+npx vercel env add INBOUND_DATABASE_URL --environment production --sensitive
+npx vercel env add EMAIL_WEBHOOK_SECRET --environment production --sensitive
+npx vercel env add EMAIL_PROVIDER_API_KEY --environment production --sensitive
 npx vercel --prod
 ```
 
@@ -55,7 +67,9 @@ curl.exe -i -X POST --data-raw '{}' $endpoint
 
 Expect 405 for GET and 400 for an unsigned POST. A 503 on the unsigned probe means configuration needs attention. These checks do not test database connectivity.
 
-When ready to switch, edit the existing Resend webhook endpoint and retain only `email.received`. Verify the [signing secret](https://resend.com/docs/webhooks/verify-webhooks-requests) still matches. Send a fresh test message to the support address, then replay its notification once. Check for 200 and `quarantined`, and confirm just one additional pending row with the query below. A consumed notification can return `duplicate`. A 503 on a valid notification means it was not acknowledged. Check pooler credentials, TLS, database permissions and queue capacity. Never disable certificate verification.
+When ready to switch, edit the existing Resend webhook endpoint and retain only `email.received`. Verify the [signing secret](https://resend.com/docs/webhooks/verify-webhooks-requests) still matches. Send a fresh test message to the support address, then replay its notification once. Expect 200 `held`, one new review item and 200 `duplicate` on replay. In capture-only mode expect `quarantined` and a pending row.
+
+Transient failures return 503 to request provider retries. Check credentials, TLS, database permissions and queue capacity. Never disable certificate verification. This function processes one notification per invocation. For older pending notifications or exhausted retries, fix the cause and replay the event from Resend while its message is still available. Monitor the queue with the following query.
 
 ```sql
 SELECT status, count(*) FROM public.email_inbound_pending GROUP BY status;

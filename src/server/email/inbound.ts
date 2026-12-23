@@ -22,21 +22,11 @@ import {
 } from "@/server/services/conversations";
 import type { Actor } from "@/server/services/actors";
 import { normalizeEmailAddress } from "./address";
-import {
-  cleanAddressList,
-  cleanAttachments,
-  cleanBody,
-  cleanDisplayName,
-  cleanSubject,
-  displayFirstName,
-  rawSubject,
-  validRfcId,
-  validRfcIds,
-} from "./inbound-content";
+import { cleanSubject, displayFirstName } from "./inbound-content";
 import { classifyInbound } from "./inbound-classification";
 import { getEmailPlatformDomain } from "./index";
 import { normalizedInboundEmailSchema, type NormalizedInboundEmail } from "./provider";
-import { evaluateSenderAuth, evidenceLevel } from "./sender-auth";
+import { inboundRecord } from "./inbound-record";
 
 const log = createLogger("email-inbound");
 
@@ -331,27 +321,8 @@ async function storeInTransaction(
   const skipped = await checkAdmission(organizationId, email, from, tx);
   if (skipped) return skipped;
 
-  const body = cleanBody(email.text);
-  const subject = rawSubject(email.subject);
-  const inReplyTo = validRfcId(email.inReplyTo);
-  const references = validRfcIds(email.references);
-  const messageId = validRfcId(email.messageId);
-  const attachments = cleanAttachments(email.attachments);
-  // Everything stored from the headers is cleaned: a control character in a stored value would later be copied
-  // into a mail header (outbound) or break the insert, and a NUL byte would make the database reject the row.
-  const fromName = cleanDisplayName(email.fromName);
-  const toAddresses = cleanAddressList(email.to);
-  const ccAddresses = cleanAddressList(email.cc);
-
-  const auth = evaluateSenderAuth(from, email.senderAuth);
-  // What the stored detail adds to the platform's own judgement: how much evidence there was and, when the provider gave only
-  // verdicts, those verdicts (for the reviewer; nothing decides by them).
-  const authDetail = {
-    ...auth.detail,
-    evidence: evidenceLevel(email.senderAuth, email.authVerdicts),
-    ...(email.authVerdicts ? { providerVerdicts: email.authVerdicts } : {}),
-  };
-
+  const { body, authenticated, metadata } = inboundRecord(email, from);
+  const { inReplyTo, references } = metadata;
   const hold = async (reason: EmailHoldReason): Promise<Held> => {
     if (
       (await emailInboundRepository.countOpenHeld(organizationId, undefined, tx)) >=
@@ -369,21 +340,8 @@ async function storeInTransaction(
       {
         organizationId,
         reason,
-        providerMessageId: email.providerMessageId,
-        rfcMessageId: messageId,
-        inReplyTo,
-        references,
-        fromAddress: from,
-        fromName,
-        toAddresses,
-        ccAddresses,
-        subject,
+        ...metadata,
         body,
-        spf: auth.spf,
-        dkim: auth.dkim,
-        authDetail: authDetail,
-        attachments,
-        receivedAt: email.receivedAt,
       },
       tx,
     );
@@ -392,7 +350,7 @@ async function storeInTransaction(
 
   // 1. A sender whose SPF or DKIM did not pass FOR THE FROM DOMAIN is never matched to anybody's record.
   //    (The adapter reports which domains passed; alignment is decided here, see sender-auth.ts.)
-  if (!auth.authenticated) return hold("UNAUTHENTICATED_SENDER");
+  if (!authenticated) return hold("UNAUTHENTICATED_SENDER");
 
   // 2. Threading: RFC headers only, looked up inside THIS organization (a Message-ID of another tenant is
   //    simply unknown here). The subject is never used.
@@ -490,20 +448,7 @@ async function storeInTransaction(
       conversationId,
       messageId: persisted.message.id,
       direction: "INBOUND",
-      providerMessageId: email.providerMessageId,
-      rfcMessageId: messageId,
-      inReplyTo,
-      references,
-      fromAddress: from,
-      fromName,
-      toAddresses,
-      ccAddresses,
-      subject,
-      spf: auth.spf,
-      dkim: auth.dkim,
-      authDetail: authDetail,
-      attachments,
-      receivedAt: email.receivedAt,
+      ...metadata,
     },
     tx,
   );
