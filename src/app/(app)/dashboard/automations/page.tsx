@@ -18,8 +18,7 @@ export default async function AutomationsPage() {
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Automations</h1>
           <p className="text-muted-foreground text-sm">
-            When something happens, run actions automatically. Rules are deterministic: no AI
-            decides what runs.
+            Set a trigger, choose conditions and automate the follow-up.
           </p>
         </div>
         {ctx.can("create_automations") ? (

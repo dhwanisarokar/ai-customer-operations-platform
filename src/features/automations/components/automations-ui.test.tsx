@@ -2,7 +2,13 @@
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { json, mockApi, renderWithQuery } from "../../../../tests/helpers/query";
+import {
+  json,
+  mockApi,
+  renderWithQuery,
+  deferred,
+  apiError,
+} from "../../../../tests/helpers/query";
 import type { AutomationJson, ExecutionDetailJson } from "../api/types";
 import { AutomationForm } from "./automation-form";
 import { AutomationListView } from "./automation-list-view";
@@ -256,6 +262,25 @@ describe("AutomationForm (builder)", () => {
 });
 
 describe("AutomationListView", () => {
+  it("updates immediately while saving and restores the rule after a server rejection", async () => {
+    const pending = deferred<Response>();
+    mockApi({
+      "POST /api/automations/a1/disable": () => pending.promise,
+      "GET /api/automations": () => json(200, page([automation()])),
+    });
+    const user = userEvent.setup();
+    renderWithQuery(<AutomationListView initialData={page([automation()])} canCreate canUpdate />);
+    await user.click(screen.getByRole("button", { name: "Disable Urgent routing" }));
+    expect(await screen.findByText("Disabled")).toBeInTheDocument();
+    expect(screen.getByText("Saving change…")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Enable Urgent routing" })).toBeDisabled();
+    pending.resolve(apiError(403, "forbidden", "You cannot change this rule."));
+    expect(await screen.findByText("You cannot change this rule.")).toBeInTheDocument();
+    expect(await screen.findByText("Enabled")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Disable Urgent routing" })).toBeEnabled(),
+    );
+  });
   it("lists automations and disables one through the API", async () => {
     const api = mockApi({
       "POST /api/automations/a1/disable": () =>

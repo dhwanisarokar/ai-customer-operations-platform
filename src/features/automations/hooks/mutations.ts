@@ -2,12 +2,15 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { fetchJson } from "@/lib/api-client";
 import { automationsKeys } from "@/lib/query/query-keys";
 import { useOrganizationScope } from "@/lib/query/query-provider";
-import type { AutomationFormValues, AutomationResponse } from "../api/types";
+import type {
+  AutomationFormValues,
+  AutomationResponse,
+  AutomationListResponse,
+} from "../api/types";
 
 /*
- * Automation mutations are NOT optimistic: they change what runs for the whole organization, and
- * the server validates the definition against the registries and the caller's permissions. The
- * server's response becomes the cached value.
+ * Definitions use validated server responses. Enable/disable updates immediately,
+ * restores the previous state on failure, and reconciles with the server.
  */
 
 function useRefresh() {
@@ -40,12 +43,69 @@ export function useUpdateAutomation(id: string) {
 
 export function useSetAutomationEnabled() {
   const refresh = useRefresh();
+  const client = useQueryClient();
+  const org = useOrganizationScope();
   return useMutation({
     mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) =>
       fetchJson<AutomationResponse>(`/api/automations/${id}/${enabled ? "enable" : "disable"}`, {
         method: "POST",
       }),
-    onSuccess: (data) => refresh(data.automation.id),
+    onMutate: async ({ id, enabled }) => {
+      const lists = automationsKeys.lists(org);
+      const detail = automationsKeys.detail(org, id);
+      await Promise.all([
+        client.cancelQueries({ queryKey: lists }),
+        client.cancelQueries({ queryKey: detail }),
+      ]);
+      const previousLists = client.getQueriesData<AutomationListResponse>({ queryKey: lists });
+      const previousDetail = client.getQueryData<AutomationResponse>(detail);
+      client.setQueriesData<AutomationListResponse>(
+        { queryKey: lists },
+        (data) =>
+          data && {
+            ...data,
+            items: data.items.map((item) => (item.id === id ? { ...item, enabled } : item)),
+          },
+      );
+      client.setQueryData<AutomationResponse>(
+        detail,
+        (data) =>
+          data && {
+            ...data,
+            automation: { ...data.automation, enabled },
+          },
+      );
+      return { previousLists, previousDetail };
+    },
+    onError: (_error, { id }, context) => {
+      for (const [key, previous] of context?.previousLists ?? []) {
+        const original = previous?.items.find((item) => item.id === id);
+        if (original)
+          client.setQueryData<AutomationListResponse>(
+            key,
+            (data) =>
+              data && {
+                ...data,
+                items: data.items.map((item) =>
+                  item.id === id ? { ...item, enabled: original.enabled } : item,
+                ),
+              },
+          );
+      }
+      if (context?.previousDetail)
+        client.setQueryData<AutomationResponse>(
+          automationsKeys.detail(org, id),
+          (data) =>
+            data && {
+              ...data,
+              automation: {
+                ...data.automation,
+                enabled: context.previousDetail!.automation.enabled,
+              },
+            },
+        );
+    },
+    onSettled: (_data, _error, { id }) => refresh(id),
   });
 }
 

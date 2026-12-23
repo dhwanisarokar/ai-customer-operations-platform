@@ -1,5 +1,6 @@
 "use client";
 
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { PlusIcon, Trash2Icon } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useId, useState, type FormEvent } from "react";
@@ -207,7 +208,10 @@ export function AutomationForm({ mode, automation, members, canEdit, canDelete =
         </Alert>
       ) : null}
 
-      <fieldset disabled={!canEdit} className="flex flex-col gap-6 disabled:opacity-80">
+      <fieldset
+        disabled={!canEdit || mutation.isPending || remove.isPending}
+        className="flex flex-col gap-6 disabled:opacity-80"
+      >
         <div className="grid gap-4 md:grid-cols-2">
           <div className="flex flex-col gap-1.5">
             <Label htmlFor={`${uid}-name`}>Name</Label>
@@ -230,168 +234,187 @@ export function AutomationForm({ mode, automation, members, canEdit, canDelete =
           </div>
         </div>
 
-        <section aria-label="When" className="flex flex-col gap-2">
-          <h2 className="text-sm font-semibold tracking-wide uppercase">When</h2>
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor={`${uid}-trigger`} className="sr-only">
-              Trigger
-            </Label>
-            <NativeSelect
-              id={`${uid}-trigger`}
-              value={trigger}
-              onChange={(event) => changeTrigger(event.target.value as TriggerName)}
-            >
-              {TRIGGER_NAMES.map((triggerName) => (
-                <option key={triggerName} value={triggerName}>
-                  {TRIGGER_CATALOG[triggerName].label}
-                </option>
-              ))}
-            </NativeSelect>
-            <p className="text-muted-foreground text-xs">{triggerDef.description}</p>
-          </div>
-        </section>
-
-        <section aria-label="And" className="flex flex-col gap-2">
-          <h2 className="text-sm font-semibold tracking-wide uppercase">And (all must match)</h2>
-          {conditions.length === 0 ? (
-            <p className="text-muted-foreground text-sm">No conditions: it runs on every event.</p>
-          ) : null}
-          {conditions.map((condition, index) => {
-            const def = triggerDef.fields[condition.field] as FieldDef | undefined;
-            return (
-              <div
-                key={index}
-                className="flex flex-wrap items-center gap-2"
-                role="group"
-                aria-label={`Condition ${index + 1}`}
+        <Card>
+          <CardHeader>
+            <CardTitle>When this happens</CardTitle>
+            <CardDescription>Choose the event that starts this rule.</CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-3">
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor={`${uid}-trigger`} className="sr-only">
+                Trigger
+              </Label>
+              <NativeSelect
+                id={`${uid}-trigger`}
+                value={trigger}
+                onChange={(event) => changeTrigger(event.target.value as TriggerName)}
               >
-                <NativeSelect
-                  aria-label={`Condition ${index + 1} field`}
-                  className="w-48"
-                  value={condition.field}
-                  onChange={(event) => changeConditionField(index, event.target.value)}
+                {TRIGGER_NAMES.map((triggerName) => (
+                  <option key={triggerName} value={triggerName}>
+                    {TRIGGER_CATALOG[triggerName].label}
+                  </option>
+                ))}
+              </NativeSelect>
+              <p className="text-muted-foreground text-xs">{triggerDef.description}</p>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>If these conditions match</CardTitle>
+            <CardDescription>Every condition must match. Conditions are optional.</CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-3">
+            {conditions.length === 0 ? (
+              <p className="text-muted-foreground text-sm">
+                Runs whenever the selected event occurs.
+              </p>
+            ) : null}
+            {conditions.map((condition, index) => {
+              const def = triggerDef.fields[condition.field] as FieldDef | undefined;
+              return (
+                <div
+                  key={index}
+                  className="bg-muted/30 flex flex-wrap items-center gap-2 rounded-lg border p-3"
+                  role="group"
+                  aria-label={`Condition ${index + 1}`}
                 >
-                  {fieldEntries.map(([key, field]) => (
-                    <option key={key} value={key}>
-                      {field.label}
-                    </option>
-                  ))}
-                </NativeSelect>
-                <NativeSelect
-                  aria-label={`Condition ${index + 1} operator`}
-                  className="w-44"
-                  value={condition.operator}
-                  onChange={(event) => patchCondition(index, { operator: event.target.value })}
-                >
-                  {(def ? OPERATORS_BY_TYPE[def.type] : []).map((operator) => (
-                    <option key={operator} value={operator}>
-                      {OPERATOR_LABELS[operator]}
-                    </option>
-                  ))}
-                </NativeSelect>
-                {condition.operator === "exists" ? null : def?.type === "enum" ? (
                   <NativeSelect
-                    aria-label={`Condition ${index + 1} value`}
-                    className="w-44"
-                    value={String(condition.value ?? "")}
-                    onChange={(event) => patchCondition(index, { value: event.target.value })}
+                    aria-label={`Condition ${index + 1} field`}
+                    className="w-full sm:w-48"
+                    value={condition.field}
+                    onChange={(event) => changeConditionField(index, event.target.value)}
                   >
-                    <option value="">Choose...</option>
-                    {def.values?.map((value) => (
-                      <option key={value} value={value}>
-                        {value}
+                    {fieldEntries.map(([key, field]) => (
+                      <option key={key} value={key}>
+                        {field.label}
                       </option>
                     ))}
                   </NativeSelect>
-                ) : (
-                  <Input
-                    aria-label={`Condition ${index + 1} value`}
-                    className="w-56"
-                    type={def?.type === "number" ? "number" : "text"}
-                    value={String(condition.value ?? "")}
-                    onChange={(event) => patchCondition(index, { value: event.target.value })}
-                  />
-                )}
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label={`Remove condition ${index + 1}`}
-                  onClick={() => setConditions((current) => current.filter((_, i) => i !== index))}
-                >
-                  <Trash2Icon aria-hidden="true" />
-                </Button>
-              </div>
-            );
-          })}
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="self-start"
-            onClick={addCondition}
-          >
-            <PlusIcon aria-hidden="true" /> Add condition
-          </Button>
-        </section>
+                  <NativeSelect
+                    aria-label={`Condition ${index + 1} operator`}
+                    className="w-full sm:w-44"
+                    value={condition.operator}
+                    onChange={(event) => patchCondition(index, { operator: event.target.value })}
+                  >
+                    {(def ? OPERATORS_BY_TYPE[def.type] : []).map((operator) => (
+                      <option key={operator} value={operator}>
+                        {OPERATOR_LABELS[operator]}
+                      </option>
+                    ))}
+                  </NativeSelect>
+                  {condition.operator === "exists" ? null : def?.type === "enum" ? (
+                    <NativeSelect
+                      aria-label={`Condition ${index + 1} value`}
+                      className="w-full sm:w-44"
+                      value={String(condition.value ?? "")}
+                      onChange={(event) => patchCondition(index, { value: event.target.value })}
+                    >
+                      <option value="">Choose...</option>
+                      {def.values?.map((value) => (
+                        <option key={value} value={value}>
+                          {value}
+                        </option>
+                      ))}
+                    </NativeSelect>
+                  ) : (
+                    <Input
+                      aria-label={`Condition ${index + 1} value`}
+                      className="w-full sm:w-56"
+                      type={def?.type === "number" ? "number" : "text"}
+                      value={String(condition.value ?? "")}
+                      onChange={(event) => patchCondition(index, { value: event.target.value })}
+                    />
+                  )}
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={`Remove condition ${index + 1}`}
+                    onClick={() =>
+                      setConditions((current) => current.filter((_, i) => i !== index))
+                    }
+                  >
+                    <Trash2Icon aria-hidden="true" />
+                  </Button>
+                </div>
+              );
+            })}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="self-start"
+              onClick={addCondition}
+            >
+              <PlusIcon aria-hidden="true" /> Add condition
+            </Button>
+          </CardContent>
+        </Card>
 
-        <section aria-label="Then" className="flex flex-col gap-2">
-          <h2 className="text-sm font-semibold tracking-wide uppercase">Then (in order)</h2>
-          {actions.map((action, index) => {
-            const def = ACTION_CATALOG[action.type as ActionName];
-            return (
-              <div
-                key={index}
-                className="border-border flex flex-wrap items-start gap-2 rounded-lg border p-3"
-                role="group"
-                aria-label={`Action ${index + 1}`}
-              >
-                <NativeSelect
-                  aria-label={`Action ${index + 1} type`}
-                  className="w-60"
-                  value={action.type}
-                  onChange={(event) => {
-                    const type = event.target.value as ActionName;
-                    patchAction(index, { type, input: defaultInput(type, members) });
-                  }}
+        <Card>
+          <CardHeader>
+            <CardTitle>Then do this</CardTitle>
+            <CardDescription>Actions run in the order shown.</CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-3">
+            {actions.map((action, index) => {
+              const def = ACTION_CATALOG[action.type as ActionName];
+              return (
+                <div
+                  key={index}
+                  className="border-border flex flex-wrap items-start gap-2 rounded-lg border p-3"
+                  role="group"
+                  aria-label={`Action ${index + 1}`}
                 >
-                  {compatibleActions.map((actionName) => (
-                    <option key={actionName} value={actionName}>
-                      {ACTION_CATALOG[actionName].label}
-                    </option>
-                  ))}
-                </NativeSelect>
-                <ActionInput
-                  index={index}
-                  action={action}
-                  members={members}
-                  onChange={(input) => patchAction(index, { input })}
-                />
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label={`Remove action ${index + 1}`}
-                  onClick={() => setActions((current) => current.filter((_, i) => i !== index))}
-                >
-                  <Trash2Icon aria-hidden="true" />
-                </Button>
-                {def ? (
-                  <p className="text-muted-foreground w-full text-xs">{def.description}</p>
-                ) : null}
-              </div>
-            );
-          })}
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="self-start"
-            onClick={addAction}
-          >
-            <PlusIcon aria-hidden="true" /> Add action
-          </Button>
-        </section>
+                  <NativeSelect
+                    aria-label={`Action ${index + 1} type`}
+                    className="w-full sm:w-60"
+                    value={action.type}
+                    onChange={(event) => {
+                      const type = event.target.value as ActionName;
+                      patchAction(index, { type, input: defaultInput(type, members) });
+                    }}
+                  >
+                    {compatibleActions.map((actionName) => (
+                      <option key={actionName} value={actionName}>
+                        {ACTION_CATALOG[actionName].label}
+                      </option>
+                    ))}
+                  </NativeSelect>
+                  <ActionInput
+                    index={index}
+                    action={action}
+                    members={members}
+                    onChange={(input) => patchAction(index, { input })}
+                  />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={`Remove action ${index + 1}`}
+                    onClick={() => setActions((current) => current.filter((_, i) => i !== index))}
+                  >
+                    <Trash2Icon aria-hidden="true" />
+                  </Button>
+                  {def ? (
+                    <p className="text-muted-foreground w-full text-xs">{def.description}</p>
+                  ) : null}
+                </div>
+              );
+            })}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="self-start"
+              onClick={addAction}
+            >
+              <PlusIcon aria-hidden="true" /> Add action
+            </Button>
+          </CardContent>
+        </Card>
 
         <label className="flex items-center gap-2 text-sm">
           <input
@@ -404,8 +427,32 @@ export function AutomationForm({ mode, automation, members, canEdit, canDelete =
         </label>
       </fieldset>
 
+      <Card size="sm">
+        <CardContent className="space-y-2">
+          <p className="font-medium">Rule preview</p>
+          <p className="text-muted-foreground text-sm">
+            When {triggerDef.label.toLowerCase()}
+            {conditions.length
+              ? ", if " +
+                conditions.length +
+                " condition" +
+                (conditions.length === 1 ? " matches" : "s match")
+              : ""}
+            ,{" "}
+            {actions.length
+              ? actions
+                  .map(
+                    (action) =>
+                      ACTION_CATALOG[action.type as ActionName]?.label.toLowerCase() ?? action.type,
+                  )
+                  .join(", then ")
+              : "add an action to continue"}
+            .
+          </p>
+        </CardContent>
+      </Card>
       {canEdit || canDelete ? (
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="bg-background sticky bottom-0 flex flex-wrap items-center gap-2 border-t py-4">
           {canEdit ? (
             <Button type="submit" disabled={mutation.isPending}>
               {mutation.isPending
@@ -464,7 +511,7 @@ function ActionInput({
       return (
         <Input
           aria-label={`${label} tag name`}
-          className="w-56"
+          className="w-full sm:w-56"
           placeholder="Tag name"
           maxLength={40}
           value={String(action.input.tag ?? "")}
@@ -475,7 +522,7 @@ function ActionInput({
       return (
         <NativeSelect
           aria-label={`${label} assignee`}
-          className="w-56"
+          className="w-full sm:w-56"
           value={String(action.input.assigneeId ?? "")}
           onChange={(event) => onChange({ assigneeId: event.target.value })}
         >
@@ -490,7 +537,7 @@ function ActionInput({
       return (
         <NativeSelect
           aria-label={`${label} status`}
-          className="w-44"
+          className="w-full sm:w-44"
           value={String(action.input.status ?? "")}
           onChange={(event) => onChange({ status: event.target.value })}
         >
@@ -505,7 +552,7 @@ function ActionInput({
       return (
         <NativeSelect
           aria-label={`${label} priority`}
-          className="w-44"
+          className="w-full sm:w-44"
           value={String(action.input.priority ?? "")}
           onChange={(event) => onChange({ priority: event.target.value })}
         >
@@ -520,7 +567,7 @@ function ActionInput({
       return (
         <Textarea
           aria-label={`${label} note`}
-          className="min-w-64 flex-1"
+          className="w-full min-w-0 flex-1"
           rows={2}
           maxLength={2000}
           placeholder="Note text"
