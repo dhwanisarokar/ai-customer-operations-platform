@@ -25,7 +25,7 @@ export default async function KnowledgePage({
 
   return (
     <main className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-6 py-8">
-      <div className="flex items-center justify-between gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Knowledge base</h1>
           <p className="text-muted-foreground text-sm">
@@ -49,9 +49,9 @@ export default async function KnowledgePage({
         method="get"
         action="/dashboard/knowledge"
         role="search"
-        className="flex flex-wrap items-end gap-3"
+        className="bg-card flex flex-wrap items-end gap-3 rounded-xl border p-4"
       >
-        <div className="flex flex-col gap-1.5">
+        <div className="flex min-w-0 flex-1 flex-col gap-1.5">
           <label htmlFor="kb-q" className="text-sm font-medium">
             Search
           </label>
@@ -61,7 +61,8 @@ export default async function KnowledgePage({
             type="search"
             defaultValue={params.q ?? ""}
             maxLength={100}
-            className="w-64"
+            className="w-full"
+            placeholder="Find an article"
           />
         </div>
         <div className="flex flex-col gap-1.5">

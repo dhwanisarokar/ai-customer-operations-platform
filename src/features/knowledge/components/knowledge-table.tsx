@@ -20,14 +20,14 @@ export function KnowledgeTable({ documents }: { documents: KnowledgeListResponse
             <TableHead>Title</TableHead>
             <TableHead>Status</TableHead>
             <TableHead>Updated</TableHead>
-            <TableHead>Created by</TableHead>
-            <TableHead className="text-right">Chunks</TableHead>
+            <TableHead className="hidden lg:table-cell">Created by</TableHead>
+            <TableHead className="hidden text-right sm:table-cell">Indexed passages</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
           {documents.map((document) => (
             <TableRow key={document.id}>
-              <TableCell className="max-w-md">
+              <TableCell className="max-w-[12rem] whitespace-normal sm:max-w-md">
                 <Link
                   href={`/dashboard/knowledge/${document.id}`}
                   className="hover:text-primary focus-visible:ring-ring rounded-sm font-medium outline-none focus-visible:ring-2"
@@ -44,10 +44,12 @@ export function KnowledgeTable({ documents }: { documents: KnowledgeListResponse
               <TableCell className="text-muted-foreground whitespace-nowrap">
                 {formatDateTime(document.updatedAt)}
               </TableCell>
-              <TableCell className="text-muted-foreground">
+              <TableCell className="text-muted-foreground hidden lg:table-cell">
                 {document.createdBy?.name ?? document.createdBy?.email ?? "Former member"}
               </TableCell>
-              <TableCell className="text-right tabular-nums">{document.chunkCount}</TableCell>
+              <TableCell className="hidden text-right tabular-nums sm:table-cell">
+                {document.status === "PUBLISHED" ? document.chunkCount : "—"}
+              </TableCell>
             </TableRow>
           ))}
         </TableBody>

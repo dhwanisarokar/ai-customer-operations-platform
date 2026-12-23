@@ -26,6 +26,18 @@ const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
 describe("KnowledgeDocumentForm", () => {
+  it("previews article text safely and preserves unsaved edits", async () => {
+    const user = userEvent.setup();
+    render(<KnowledgeDocumentForm mode="create" />);
+    await user.type(screen.getByLabelText("Title"), "Shipping");
+    await user.type(screen.getByLabelText("Content"), "<b>Three days</b>");
+    await user.click(screen.getByRole("button", { name: "Preview content" }));
+    expect(screen.getByRole("heading", { name: "Shipping" })).toBeInTheDocument();
+    expect(screen.getByText("<b>Three days</b>")).toBeInTheDocument();
+    expect(fetchMock).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Continue editing" }));
+    expect(screen.getByLabelText("Content")).toHaveValue("<b>Three days</b>");
+  });
   it("validates with the server schema and sends nothing when invalid", async () => {
     const user = userEvent.setup();
     render(<KnowledgeDocumentForm mode="create" />);
