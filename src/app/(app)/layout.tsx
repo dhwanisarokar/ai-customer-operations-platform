@@ -10,5 +10,29 @@ import { ClerkProvider } from "@clerk/nextjs";
  * already renders per request, so nothing becomes slower.
  */
 export default function AppLayout({ children }: { children: React.ReactNode }) {
-  return <ClerkProvider dynamic>{children}</ClerkProvider>;
+  return (
+    <ClerkProvider
+      dynamic
+      localization={{
+        signIn: {
+          start: {
+            title: "Welcome back",
+            titleCombined: "Welcome back",
+            subtitle: "Sign in to your workspace",
+            subtitleCombined: "Sign in to your workspace",
+          },
+        },
+        signUp: {
+          start: {
+            title: "Create an account",
+            titleCombined: "Create an account",
+            subtitle: "Get started with Customer Ops",
+            subtitleCombined: "Get started with Customer Ops",
+          },
+        },
+      }}
+    >
+      {children}
+    </ClerkProvider>
+  );
 }
