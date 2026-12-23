@@ -2,12 +2,13 @@
 
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent } from "@/components/ui/card";
+import { Eye, FilePenLine, Info, LoaderCircle, Save } from "lucide-react";
 import { ApiError, type FieldErrors } from "@/lib/api-client";
 import type { KnowledgeFormValues } from "../api/types";
 import { useCreateKnowledgeDocument, useUpdateKnowledgeDocument } from "../hooks/mutations";
@@ -20,7 +21,7 @@ import {
 
 type Values = KnowledgeFormValues;
 
-type Props =
+type Props = (
   | { mode: "create"; initialValues?: undefined; documentId?: undefined; live?: undefined }
   | {
       mode: "edit";
@@ -28,10 +29,18 @@ type Props =
       documentId: string;
       /** True when saving re-indexes the document (it is published). */
       live: boolean;
-    };
+    }
+) & { onSaved?: () => void; onCancel?: () => void };
 
 /** One form for creating and editing. Saving live content re-embeds it, which can take a moment. */
-export function KnowledgeDocumentForm({ mode, initialValues, documentId, live }: Props) {
+export function KnowledgeDocumentForm({
+  mode,
+  initialValues,
+  documentId,
+  live,
+  onSaved,
+  onCancel,
+}: Props) {
   const router = useRouter();
   const [values, setValues] = useState<Values>(
     initialValues ?? { title: "", description: "", content: "" },
@@ -63,7 +72,8 @@ export function KnowledgeDocumentForm({ mode, initialValues, documentId, live }:
         mode === "create"
           ? (await create.mutateAsync(values)).document.id
           : (await update.mutateAsync(values), documentId);
-      router.push(`/dashboard/knowledge/${targetId}`);
+      if (onSaved) onSaved();
+      else router.push(`/dashboard/knowledge/${targetId}`);
     } catch (error) {
       if (error instanceof ApiError) setErrors(error.fieldErrors);
       setFormError(
@@ -116,6 +126,7 @@ export function KnowledgeDocumentForm({ mode, initialValues, documentId, live }:
             aria-pressed={preview}
             onClick={() => setPreview(!preview)}
           >
+            {preview ? <FilePenLine aria-hidden /> : <Eye aria-hidden />}
             {preview ? "Continue editing" : "Preview content"}
           </Button>
         </div>
@@ -159,15 +170,20 @@ export function KnowledgeDocumentForm({ mode, initialValues, documentId, live }:
         )}
 
         {live ? (
-          <p className="text-muted-foreground text-sm">
-            This document is published. Saving re-indexes it, which can take a few seconds. If
-            indexing fails, nothing is changed.
-          </p>
+          <Alert role="note" className="bg-muted/40">
+            <Info aria-hidden />
+            <AlertTitle>Updating a published article</AlertTitle>
+            <AlertDescription>
+              Saving refreshes the AI search index and may take a few seconds. Your current
+              published version stays available if the update fails.
+            </AlertDescription>
+          </Alert>
         ) : null}
       </fieldset>
 
-      <div className="bg-background sticky bottom-0 flex gap-2 border-t py-4">
+      <div className="flex flex-wrap gap-2 border-t pt-4">
         <Button type="submit" disabled={busy}>
+          {busy ? <LoaderCircle aria-hidden className="animate-spin" /> : <Save aria-hidden />}
           {busy
             ? live
               ? "Saving and indexing..."
@@ -176,7 +192,12 @@ export function KnowledgeDocumentForm({ mode, initialValues, documentId, live }:
               ? "Create draft"
               : "Save changes"}
         </Button>
-        <Button type="button" variant="ghost" onClick={() => router.back()} disabled={busy}>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => (onCancel ? onCancel() : router.back())}
+          disabled={busy}
+        >
           Cancel
         </Button>
       </div>

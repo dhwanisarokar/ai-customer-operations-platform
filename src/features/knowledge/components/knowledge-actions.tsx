@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { Archive, ArrowUpToLine, FilePenLine, LoaderCircle, RotateCcw, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -65,8 +66,8 @@ export function KnowledgeActions({
   }
 
   return (
-    <div className="flex flex-col items-end gap-2">
-      <div className="flex flex-wrap justify-end gap-2">
+    <div className="flex w-full flex-col gap-2 sm:w-auto sm:items-end">
+      <div className="flex flex-wrap items-center gap-2">
         {status === "DRAFT" ? (
           <Button
             onClick={() => {
@@ -75,6 +76,11 @@ export function KnowledgeActions({
             }}
             disabled={busy}
           >
+            {publish.isPending ? (
+              <LoaderCircle aria-hidden className="animate-spin" />
+            ) : (
+              <ArrowUpToLine aria-hidden />
+            )}
             {publish.isPending ? "Indexing and publishing..." : "Publish"}
           </Button>
         ) : null}
@@ -87,6 +93,11 @@ export function KnowledgeActions({
             }}
             disabled={busy}
           >
+            {unpublish.isPending ? (
+              <LoaderCircle aria-hidden className="animate-spin" />
+            ) : (
+              <FilePenLine aria-hidden />
+            )}
             {unpublish.isPending ? "Unpublishing..." : "Unpublish"}
           </Button>
         ) : null}
@@ -99,24 +110,33 @@ export function KnowledgeActions({
             }}
             disabled={busy}
           >
+            {unpublish.isPending ? (
+              <LoaderCircle aria-hidden className="animate-spin" />
+            ) : (
+              <RotateCcw aria-hidden />
+            )}
             {unpublish.isPending ? "Restoring..." : "Restore as draft"}
           </Button>
         ) : null}
         {status !== "ARCHIVED" ? (
           <Button
-            variant="outline"
+            variant="ghost"
             onClick={() => {
               clearErrors();
               archive.mutate();
             }}
             disabled={busy}
           >
+            <Archive aria-hidden />
             {archive.isPending ? "Archiving..." : "Archive"}
           </Button>
         ) : null}
 
         <Dialog open={confirmDelete} onOpenChange={setConfirmDelete}>
-          <DialogTrigger render={<Button variant="destructive" disabled={busy} />}>
+          <DialogTrigger
+            render={<Button variant="ghost" className="text-destructive" disabled={busy} />}
+          >
+            <Trash2 aria-hidden />
             Delete
           </DialogTrigger>
           <DialogContent>
@@ -136,6 +156,15 @@ export function KnowledgeActions({
           </DialogContent>
         </Dialog>
       </div>
+      {busy && (
+        <p role="status" className="text-muted-foreground text-sm">
+          {publish.isPending
+            ? "Preparing this article for AI search…"
+            : remove.isPending
+              ? "Deleting document…"
+              : "Updating document…"}
+        </p>
+      )}
       {error ? (
         <p role="alert" className="text-destructive text-right text-sm">
           {error.message}

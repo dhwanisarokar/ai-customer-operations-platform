@@ -26,7 +26,7 @@ export default async function KnowledgeDocumentPage({
   }
 
   return (
-    <main className="mx-auto flex w-full max-w-4xl flex-col gap-6 px-6 py-8">
+    <main className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-6 sm:px-6 sm:py-8">
       <Link
         href="/dashboard/knowledge"
         className="text-muted-foreground hover:text-foreground w-fit text-sm"
@@ -34,6 +34,7 @@ export default async function KnowledgeDocumentPage({
         &larr; Knowledge base
       </Link>
       <KnowledgeDocumentView
+        key={document.id}
         documentId={document.id}
         initial={serialize({ document })}
         can={{ editDraft: ctx.can("edit_knowledge"), manage: ctx.can("publish_knowledge") }}

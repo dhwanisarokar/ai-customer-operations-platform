@@ -5,6 +5,8 @@ import { renderWithQuery as render } from "../../../../tests/helpers/query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { KnowledgeActions } from "./knowledge-actions";
 import { KnowledgeDocumentForm } from "./knowledge-document-form";
+import { KnowledgeDocumentView } from "./knowledge-document-view";
+import type { KnowledgeDocumentResponse } from "../api/types";
 
 const push = vi.fn();
 const refresh = vi.fn();
@@ -81,7 +83,7 @@ describe("KnowledgeDocumentForm", () => {
         initialValues={{ title: "Refunds", description: "", content: "Old" }}
       />,
     );
-    expect(screen.getByText(/Saving re-indexes it/)).toBeInTheDocument();
+    expect(screen.getByRole("note")).toHaveTextContent("Updating a published article");
     await user.type(screen.getByLabelText("Content"), " plus more");
     await user.click(screen.getByRole("button", { name: "Save changes" }));
 
@@ -91,6 +93,44 @@ describe("KnowledgeDocumentForm", () => {
     expect(fetchMock.mock.calls[0][1].method).toBe("PATCH");
     expect(push).not.toHaveBeenCalled();
   });
+});
+
+it("opens an article as a preview and returns to preview after cancelling edits", async () => {
+  const initial: KnowledgeDocumentResponse = {
+    document: {
+      id: "d1",
+      title: "Refund policy",
+      description: null,
+      content: "Refunds within 30 days.",
+      status: "DRAFT",
+      contentVersion: 1,
+      publishedAt: null,
+      chunkCount: 0,
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+      createdBy: null,
+      updatedBy: null,
+    },
+  };
+  fetchMock.mockResolvedValue(json(200, initial));
+  const user = userEvent.setup();
+  render(
+    <KnowledgeDocumentView
+      documentId="d1"
+      initial={initial}
+      can={{ editDraft: true, manage: true }}
+    />,
+  );
+  expect(screen.getByText("Refunds within 30 days.")).toBeInTheDocument();
+  expect(screen.queryByRole("textbox")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Edit article" }));
+  await user.type(screen.getByLabelText("Content"), " Extra text.");
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(screen.getByText("Refunds within 30 days.")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Edit article" }));
+  expect(screen.getByLabelText("Content")).toHaveValue("Refunds within 30 days.");
+  expect(fetchMock.mock.calls.some(([, options]) => options?.method === "PATCH")).toBe(false);
 });
 
 describe("KnowledgeActions", () => {

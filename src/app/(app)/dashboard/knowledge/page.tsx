@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Plus, Search } from "lucide-react";
 import { NativeSelect } from "@/components/shared/native-select";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -34,6 +35,7 @@ export default async function KnowledgePage({
         </div>
         {ctx.can("edit_knowledge") ? (
           <Link href="/dashboard/knowledge/new" className={buttonVariants()}>
+            <Plus aria-hidden />
             New document
           </Link>
         ) : null}
@@ -82,6 +84,7 @@ export default async function KnowledgePage({
           </NativeSelect>
         </div>
         <Button type="submit" variant="outline">
+          <Search aria-hidden />
           Apply
         </Button>
         {filtered ? (
