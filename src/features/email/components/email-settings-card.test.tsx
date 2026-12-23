@@ -26,6 +26,29 @@ const settings = (overrides: Partial<EmailSettingsJson> = {}): { settings: Email
 });
 
 describe("EmailSettingsCard", () => {
+  it("shows the standalone inbound mailbox while replies are unavailable", async () => {
+    mockApi({
+      "GET /api/email-settings": () =>
+        json(
+          200,
+          settings({
+            available: false,
+            reviewMailbox: "support@example.test",
+            sendingAvailable: false,
+          }),
+        ),
+    });
+    renderWithQuery(<EmailSettingsCard />);
+    expect(await screen.findByText("support@example.test")).toBeInTheDocument();
+    expect(screen.getByText("Inbound configured")).toBeInTheDocument();
+    expect(screen.getByText(/Replies are unavailable/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open held email" })).toHaveAttribute(
+      "href",
+      "/dashboard/inbox/held",
+    );
+    expect(screen.queryByText(/not available on this platform yet/i)).not.toBeInTheDocument();
+    expect(screen.queryByText("Off")).not.toBeInTheDocument();
+  });
   it("shows a loading state, then the unconfigured form with the suggested name and domain", async () => {
     mockApi({ "GET /api/email-settings": () => json(200, settings()) });
     renderWithQuery(<EmailSettingsCard />);

@@ -11,12 +11,15 @@ import {
   emailAvailable,
   getEmailPlatformDomain,
   getEmailProvider,
+  getSendingProvider,
 } from "./index";
 
 const log = createLogger("email");
 
 /** What staff see. No provider details, no secrets, nothing about other organizations. */
 export type EmailSettingsDto = {
+  reviewMailbox: string | null;
+  sendingAvailable: boolean;
   /** The deployment has a provider and a platform domain: email can be set up at all. */
   available: boolean;
   platformDomain: string | null;
@@ -38,7 +41,10 @@ function suggestLocalPart(slug: string): string {
 
 async function load(ctx: OrganizationContext): Promise<EmailSettingsDto> {
   const row = await emailSettingsRepository.findByOrganization(ctx.organization.id);
+  const reviewMailbox = await emailSettingsRepository.reviewMailbox(ctx.organization.id);
   return {
+    reviewMailbox,
+    sendingAvailable: Boolean(row?.enabled && row.status === "ACTIVE" && getSendingProvider()),
     available: emailAvailable(),
     platformDomain: getEmailPlatformDomain(),
     enabled: row?.enabled ?? false,

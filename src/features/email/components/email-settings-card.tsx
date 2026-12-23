@@ -12,6 +12,8 @@ import { MAX_FROM_NAME_LENGTH } from "../schemas";
 
 /** Mirrors `EmailSettingsDto` (server). Nothing here is a secret or comes from another organization. */
 export type EmailSettingsJson = {
+  reviewMailbox?: string | null;
+  sendingAvailable?: boolean;
   available: boolean;
   platformDomain: string | null;
   enabled: boolean;
@@ -89,21 +91,39 @@ export function EmailSettingsCard() {
     >
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="text-lg font-semibold">Email</h2>
-        <Badge variant={settings.status === "ACTIVE" ? "default" : "secondary"}>
-          {STATUS_LABEL[settings.status]}
+        <Badge
+          variant={settings.reviewMailbox || settings.status === "ACTIVE" ? "default" : "secondary"}
+        >
+          {settings.reviewMailbox ? "Inbound configured" : STATUS_LABEL[settings.status]}
         </Badge>
-        {settings.enabled ? <Badge>On</Badge> : <Badge variant="outline">Off</Badge>}
+        {!settings.reviewMailbox &&
+          (settings.enabled ? <Badge>On</Badge> : <Badge variant="outline">Off</Badge>)}
       </div>
       <p className="text-muted-foreground text-sm">
-        Customers who email your support address appear in the Inbox, and your team replies from
-        there. Messages use plain text. Supported attachments are fetched when opened.
+        Manage incoming support email and reply availability.
+      </p>
+      {settings.reviewMailbox && (
+        <div className="space-y-2 rounded-lg border p-3 text-sm">
+          <p className="font-medium break-all">{settings.reviewMailbox}</p>
+          <p>Incoming messages enter Held email for staff review.</p>
+          <a href="/dashboard/inbox/held" className="underline underline-offset-4">
+            Open held email
+          </a>
+        </div>
+      )}
+      <p className="text-muted-foreground text-sm">
+        {settings.sendingAvailable
+          ? "Replies are configured for this organization."
+          : "Replies are unavailable. A verified sending address and outbound provider are required."}
       </p>
 
       {!settings.available ? (
-        <p role="status" className="text-muted-foreground text-sm">
-          Email is not available on this platform yet. The platform needs an email provider and a
-          domain before an address can be set up.
-        </p>
+        settings.reviewMailbox ? null : (
+          <p role="status" className="text-muted-foreground text-sm">
+            Email is not available on this platform yet. The platform needs an email provider and a
+            domain before an address can be set up.
+          </p>
+        )
       ) : (
         <>
           {/* Re-mounted when the saved values change so the fields show what the server holds. */}
