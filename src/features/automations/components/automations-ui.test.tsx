@@ -78,6 +78,51 @@ const page = <T,>(items: T[]) => ({
   totalPages: 1,
 });
 
+it("fetches later automation pages and returns to the cached first page", async () => {
+  const first = { ...page([automation()]), total: 51, totalPages: 2 };
+  const api = mockApi({
+    "GET /api/automations?": (url) =>
+      json(
+        200,
+        new URL(url, "https://app.test").searchParams.get("page") === "2"
+          ? {
+              ...page([automation({ id: "a2", name: "Later rule" })]),
+              page: 2,
+              total: 51,
+              totalPages: 2,
+            }
+          : first,
+      ),
+  });
+  const user = userEvent.setup();
+  renderWithQuery(<AutomationListView initialData={first} canCreate canUpdate />);
+  await user.click(screen.getByRole("button", { name: "Next" }));
+  expect(await screen.findByText("Later rule")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
+  expect(api.calls.some((call) => call.url.includes("page=2"))).toBe(true);
+  await user.click(screen.getByRole("button", { name: "Previous" }));
+  expect(await screen.findByText("Urgent routing")).toBeTruthy();
+});
+
+it("keeps navigation available when an execution page becomes empty", async () => {
+  const first = { ...page([run()]), total: 51, totalPages: 2 };
+  mockApi({
+    "GET /api/automations/a1/executions?": (url) =>
+      json(
+        200,
+        new URL(url, "https://app.test").searchParams.get("page") === "2"
+          ? { ...page([]), page: 2, total: 1, totalPages: 1 }
+          : first,
+      ),
+  });
+  const user = userEvent.setup();
+  renderWithQuery(<ExecutionHistory automationId="a1" initialData={first} />);
+  await user.click(screen.getByRole("button", { name: "Next" }));
+  expect(await screen.findByText("No runs yet")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Previous" }));
+  expect(await screen.findByText("Page 1 of 2")).toBeTruthy();
+});
+
 describe("AutomationForm (builder)", () => {
   it("builds WHEN / AND / THEN and posts exactly what the registries support", async () => {
     const api = mockApi({

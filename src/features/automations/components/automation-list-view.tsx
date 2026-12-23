@@ -1,5 +1,7 @@
 "use client";
 
+import { useState } from "react";
+import { AutomationPagination } from "./automation-pagination";
 import Link from "next/link";
 import { EmptyState } from "@/components/shared/empty-state";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -21,7 +23,11 @@ export function AutomationListView({
   canCreate: boolean;
   canUpdate: boolean;
 }) {
-  const { data, isPending, error, refetch } = useAutomations({ initialData });
+  const [page, setPage] = useState(1);
+  const { data, isPending, error, refetch } = useAutomations(
+    { initialData: page === 1 ? initialData : undefined },
+    page,
+  );
   const toggle = useSetAutomationEnabled();
 
   if (isPending) {
@@ -42,22 +48,37 @@ export function AutomationListView({
         <Button variant="outline" className="self-start" onClick={() => refetch()}>
           Try again
         </Button>
+        {page > 1 && (
+          <Button variant="outline" onClick={() => setPage(page - 1)}>
+            Previous page
+          </Button>
+        )}
       </div>
     );
   }
   if (data.items.length === 0) {
     return (
-      <EmptyState
-        title="No automations yet"
-        description="Automations run actions for you when something happens, such as tagging and assigning urgent conversations."
-        action={
-          canCreate ? (
-            <Link href="/dashboard/automations/new" className={buttonVariants()}>
-              New automation
-            </Link>
-          ) : undefined
-        }
-      />
+      <div className="space-y-3">
+        {page > 1 && (
+          <AutomationPagination
+            page={page}
+            totalPages={Math.max(page, data.totalPages)}
+            total={data.total}
+            onPage={setPage}
+          />
+        )}
+        <EmptyState
+          title="No automations yet"
+          description="Automations run actions for you when something happens, such as tagging and assigning urgent conversations."
+          action={
+            canCreate ? (
+              <Link href="/dashboard/automations/new" className={buttonVariants()}>
+                New automation
+              </Link>
+            ) : undefined
+          }
+        />
+      </div>
     );
   }
 
@@ -108,6 +129,12 @@ export function AutomationListView({
           </li>
         ))}
       </ul>
+      <AutomationPagination
+        page={page}
+        totalPages={data.totalPages}
+        total={data.total}
+        onPage={setPage}
+      />
     </div>
   );
 }

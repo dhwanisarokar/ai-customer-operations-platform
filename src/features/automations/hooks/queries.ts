@@ -13,14 +13,14 @@ import {
 
 type Options<T> = { initialData?: T };
 
-const pageQuery = `page=${AUTOMATIONS_PAGE.page}&pageSize=${AUTOMATIONS_PAGE.pageSize}`;
+const pageQuery = (page: number) => `page=${page}&pageSize=${AUTOMATIONS_PAGE.pageSize}`;
 
-export function useAutomations(options: Options<AutomationListResponse> = {}) {
+export function useAutomations(options: Options<AutomationListResponse> = {}, page = 1) {
   const org = useOrganizationScope();
   return useQuery({
-    queryKey: automationsKeys.list(org, AUTOMATIONS_PAGE),
+    queryKey: automationsKeys.list(org, { ...AUTOMATIONS_PAGE, page }),
     queryFn: ({ signal }) =>
-      fetchJson<AutomationListResponse>(`/api/automations?${pageQuery}`, { signal }),
+      fetchJson<AutomationListResponse>(`/api/automations?${pageQuery(page)}`, { signal }),
     staleTime: 15_000,
     ...options,
   });
@@ -37,12 +37,16 @@ export function useAutomation(id: string, options: Options<AutomationResponse> =
 }
 
 /** Execution history. While any run is queued or running it refreshes every 1.5 seconds. */
-export function useAutomationExecutions(id: string, options: Options<ExecutionListResponse> = {}) {
+export function useAutomationExecutions(
+  id: string,
+  options: Options<ExecutionListResponse> = {},
+  page = 1,
+) {
   const org = useOrganizationScope();
   return useQuery({
-    queryKey: automationsKeys.executions(org, id, AUTOMATIONS_PAGE),
+    queryKey: automationsKeys.executions(org, id, { ...AUTOMATIONS_PAGE, page }),
     queryFn: ({ signal }) =>
-      fetchJson<ExecutionListResponse>(`/api/automations/${id}/executions?${pageQuery}`, {
+      fetchJson<ExecutionListResponse>(`/api/automations/${id}/executions?${pageQuery(page)}`, {
         signal,
       }),
     staleTime: 5_000,

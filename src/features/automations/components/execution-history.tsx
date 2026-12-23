@@ -1,9 +1,12 @@
 "use client";
 
+import { useState } from "react";
+import { AutomationPagination } from "./automation-pagination";
 import Link from "next/link";
 import { EmptyState } from "@/components/shared/empty-state";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Button } from "@/components/ui/button";
 import { formatDateTime } from "@/lib/format";
 import { TRIGGER_CATALOG, isTriggerName } from "@/server/automation/catalog";
 import type { ExecutionListResponse } from "../api/types";
@@ -18,7 +21,12 @@ export function ExecutionHistory({
   automationId: string;
   initialData: ExecutionListResponse;
 }) {
-  const { data, isPending, error } = useAutomationExecutions(automationId, { initialData });
+  const [page, setPage] = useState(1);
+  const { data, isPending, error, refetch } = useAutomationExecutions(
+    automationId,
+    { initialData: page === 1 ? initialData : undefined },
+    page,
+  );
 
   if (isPending) return <Skeleton className="h-24 w-full" aria-label="Loading executions" />;
   if (!data) {
@@ -27,15 +35,33 @@ export function ExecutionHistory({
         <AlertDescription>
           {error?.message ?? "Unable to load the execution history."}
         </AlertDescription>
+        <Button variant="outline" onClick={() => refetch()}>
+          Try again
+        </Button>
+        {page > 1 && (
+          <Button variant="outline" onClick={() => setPage(page - 1)}>
+            Previous page
+          </Button>
+        )}
       </Alert>
     );
   }
   if (data.items.length === 0) {
     return (
-      <EmptyState
-        title="No runs yet"
-        description="When an event matches this automation, each run shows up here with its result."
-      />
+      <div className="space-y-3">
+        {page > 1 && (
+          <AutomationPagination
+            page={page}
+            totalPages={Math.max(page, data.totalPages)}
+            total={data.total}
+            onPage={setPage}
+          />
+        )}
+        <EmptyState
+          title="No runs yet"
+          description="When an event matches this automation, each run shows up here with its result."
+        />
+      </div>
     );
   }
 
@@ -67,11 +93,12 @@ export function ExecutionHistory({
           </li>
         ))}
       </ul>
-      {data.total > data.items.length ? (
-        <p className="text-muted-foreground text-xs">
-          Showing the latest {data.items.length} of {data.total} runs.
-        </p>
-      ) : null}
+      <AutomationPagination
+        page={page}
+        totalPages={data.totalPages}
+        total={data.total}
+        onPage={setPage}
+      />
     </div>
   );
 }
