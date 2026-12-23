@@ -422,6 +422,14 @@ See [email-outbound](email-outbound.md#operational-safety-phase-94).
 `checks.worker` (`ok|stale|never|not_required`), `checks.events` and `checks.outbound` (`ok|delayed|stuck`) and numeric `details` (including `unknownEmails`). For an external
 uptime monitor; see [email-operations](email-operations.md#worker-health).
 
+## Staff email attachments
+
+`GET /api/email-attachments/{source}/{id}/{index}` serves a file to a signed-in staff member of the active organization.
+Use `held` with a held record ID and `manage_email`, or `message` with an inbound inbox message ID and `view_conversations`.
+The index is zero-based. Add `?preview=1` for inline display. Successful responses are private and uncached.
+
+Supported formats are PNG, JPEG and PDF up to 4 MiB. The route returns 404 for unavailable records or indices, 415 for unsupported or mismatched files, 429 above 30 requests per staff member per organization per minute, 502 for unavailable provider files and 503 when the server key is missing. See [attachment setup](email.md#opening-attachments).
+
 ## Inbound email webhook (Phase 9.2)
 
 `POST /api/email/inbound` is called by the email provider, not by browsers. It has no session: the provider adapter

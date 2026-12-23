@@ -96,7 +96,7 @@ export function EmailSettingsCard() {
       </div>
       <p className="text-muted-foreground text-sm">
         Customers who email your support address appear in the Inbox, and your team replies from
-        there. Plain text only; attachments are not downloaded.
+        there. Messages use plain text. Supported attachments are fetched when opened.
       </p>
 
       {!settings.available ? (

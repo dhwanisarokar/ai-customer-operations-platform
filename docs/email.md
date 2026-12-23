@@ -2,14 +2,14 @@
 
 This guide covers the inbound pipeline and its original acceptance checklists. See [outbound delivery](email-outbound.md), [operations](email-operations.md) and [provider readiness](email-provider-readiness.md) for the wider workflow.
 
-The fake adapter supports local development and tests. Resend supports sandbox verification. Production sending and inbound processing remain disabled until their respective checks pass.
+The fake adapter supports local development and tests. The [standalone Resend receiver](resend-vercel.md) supports a single review-only mailbox. General inbound processing and sending remain subject to their separate production checks.
 
 ## Scope decisions (approved)
 
 - Email is a new Inbox channel (`ConversationChannel.EMAIL`), not a parallel product.
 - Platform-controlled, organization-specific addresses first: `<name>@<EMAIL_PLATFORM_DOMAIN>`. Custom
   domains are deferred.
-- Plain text only. Attachments are metadata only: never downloaded, stored or served in v1.
+- Plain text bodies. Ingestion stores attachment metadata. Staff can request supported files on demand.
 - Threading uses RFC headers only (`In-Reply-To`, `References`, our own `Message-ID`s). Never the subject alone.
 - Archived or ambiguous customer matches are held for staff review, not auto-attached.
 - A reply on a RESOLVED conversation reopens it (existing behavior). CC recipients are recorded as metadata;
@@ -166,7 +166,7 @@ Held mail goes to `email_held_messages` (bounded text, never rendered as HTML) w
 Plain text only. Bodies lose control characters, get LF line endings and are cut to the 10,000-character
 message limit with a note (an empty body becomes a placeholder). Subjects are one line, bounded, and lose
 `Re:`/`Fwd:` prefixes for the new conversation's subject. Display names are sanitized before becoming a first
-name. Attachments are recorded as metadata only (name, type, size) and never downloaded. CC and To are
+name. Ingestion records attachment metadata only (name, type, size). CC and To are
 recorded as metadata; nothing is ever sent to them. Quoted reply history is not stripped (a heuristic that
 can hide real text); it is a known limitation.
 
@@ -193,6 +193,14 @@ organizations per email, 256 KiB webhook body. Beyond a bound the email is ackno
 
 Email conversations start in HUMAN mode and `customerAiEnabledFor` is false for `EMAIL`: no automatic AI
 reply is ever queued for them. Staff can still draft with AI and review it.
+
+### Opening attachments
+
+Set the server-only `RESEND_ATTACHMENT_API_KEY` on the dashboard using a Resend key with receiving access. This is independent of outbound mail and the Vercel receiver. Restart the dashboard after changing the environment. Never expose the key to the browser.
+
+Staff can preview PNG and JPEG images in a dialog, open PDFs in a separate browser tab and download these formats up to 4 MiB per file. Browser settings may save PDFs instead of displaying them. The dashboard requests a fresh [Resend attachment listing](https://resend.com/docs/api-reference/emails/list-received-email-attachments) for each action and checks the provider message, filename, media type, byte count and file signature. Identical metadata on multiple files, missing files and expired provider links fail closed. File availability depends on Resend retaining the original message.
+
+Only file metadata is persisted. Signed CDN URLs stay on the server. Format checks do not scan for malware. Treat files from unknown senders as untrusted.
 
 ### Reviewing held messages
 

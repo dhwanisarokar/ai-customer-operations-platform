@@ -303,7 +303,9 @@ describe("credentials stay on the server", () => {
         /[\\/]src[\\/](components|features|hooks)[\\/]/.test(file);
       return (
         clientCode &&
-        /EMAIL_PROVIDER_API_KEY|EMAIL_WEBHOOK_SECRET|server\/email\/(config|secret)/.test(text)
+        /EMAIL_PROVIDER_API_KEY|RESEND_ATTACHMENT_API_KEY|EMAIL_WEBHOOK_SECRET|server\/email\/(config|secret)/.test(
+          text,
+        )
       );
     });
     expect(offenders).toEqual([]);

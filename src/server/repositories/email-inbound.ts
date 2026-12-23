@@ -55,6 +55,21 @@ type HeldRecord = {
 };
 
 export const emailInboundRepository = {
+  attachmentSource(
+    organizationId: string,
+    source: "held" | "message",
+    id: string,
+    db: Db = getDb(),
+  ) {
+    const select = { providerMessageId: true, attachments: true } as const;
+    return source === "held"
+      ? db.emailHeldMessage.findFirst({ where: { organizationId, id }, select })
+      : db.emailMessage.findFirst({
+          where: { organizationId, messageId: id, direction: "INBOUND" },
+          select,
+        });
+  },
+
   attachmentsForMessages(
     organizationId: string,
     conversationId: string,

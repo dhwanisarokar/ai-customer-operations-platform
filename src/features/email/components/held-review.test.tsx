@@ -132,4 +132,27 @@ it("identifies the held message with a file and shows its details", async () => 
   expect(screen.getByRole("button", { name: /1 attachment/i })).toBeTruthy();
   expect(screen.getByText("invoice.pdf")).toBeTruthy();
   expect(screen.getByText(/34.2 KB/)).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Download invoice.pdf" })).toHaveAttribute(
+    "href",
+    "/api/email-attachments/held/m1/0",
+  );
+});
+
+it("only loads a held image after a staff click and hides actions for unsupported files", async () => {
+  const { user } = await open({
+    attachmentCount: 2,
+    attachments: [
+      { filename: "receipt.png", contentType: "image/png", size: 200 },
+      { filename: "page.html", contentType: "text/html", size: 100 },
+    ],
+  });
+  expect(screen.queryByRole("img", { name: "receipt.png" })).toBeNull();
+  expect(screen.queryByRole("link", { name: "Download page.html" })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Preview receipt.png" }));
+  expect(await screen.findByRole("img", { name: "receipt.png" })).toHaveAttribute(
+    "src",
+    "/api/email-attachments/held/m1/0?preview=1",
+  );
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 });

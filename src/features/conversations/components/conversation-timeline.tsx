@@ -170,7 +170,13 @@ function MessageBubble({
         {message.delivery ? <DeliveryIndicator state={message.delivery} /> : null}
       </header>
       <p className="text-sm wrap-break-word whitespace-pre-wrap">{message.body}</p>
-      {message.emailAttachments && <EmailAttachments files={message.emailAttachments} />}
+      {message.emailAttachments && (
+        <EmailAttachments
+          files={message.emailAttachments}
+          source="message"
+          messageId={message.id}
+        />
+      )}
       {isNote ? <p className="text-muted-foreground text-xs">Only visible to your team.</p> : null}
       {!isNote && !fromCustomer && !fromAi && message.emailDelivery ? (
         <EmailDeliveryLine delivery={message.emailDelivery} />

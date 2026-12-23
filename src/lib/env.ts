@@ -54,6 +54,8 @@ const serverSchema = z.object({
   // email variable is documented in one place; their presence and shape are checked per process by
   // src/server/email/config.ts (names only in any error), and they are server-only: never NEXT_PUBLIC_*.
   EMAIL_PROVIDER_API_KEY: optionalString,
+  // Server-only opt-in for staff attachment access, independent of sending.
+  RESEND_ATTACHMENT_API_KEY: optionalString,
   EMAIL_WEBHOOK_SECRET: optionalString,
   // The domain organizations' support addresses live on (platform-controlled addresses; custom domains are
   // deferred): <chosen name>@EMAIL_PLATFORM_DOMAIN. Lowercase host name, e.g. mail.example.com.

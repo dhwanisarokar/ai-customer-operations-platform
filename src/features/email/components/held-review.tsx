@@ -182,7 +182,7 @@ function Review({ message: m }: { message: Message }) {
       >
         {m.body || "(Empty message)"}
       </div>
-      <EmailAttachments files={m.attachments} />
+      <EmailAttachments files={m.attachments} source="held" messageId={m.id} />
       {m.history.length > 0 && (
         <details>
           <summary className="cursor-pointer font-medium">

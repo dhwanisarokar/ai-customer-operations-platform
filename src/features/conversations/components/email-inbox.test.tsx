@@ -137,14 +137,20 @@ describe("ConversationTimeline: email delivery state", () => {
         ]}
       />,
     );
-  it("shows inbound file details without a download link", () => {
+  it("opens and downloads PDFs through the authenticated inbox message route", () => {
     render1(null, {
       senderType: "CUSTOMER",
       sender: null,
       emailAttachments: [{ filename: "invoice.pdf", contentType: "application/pdf", size: 34989 }],
     });
     expect(screen.getByLabelText("Attachments")).toHaveTextContent("invoice.pdf");
-    expect(screen.queryByRole("link", { name: /invoice.pdf/ })).toBeNull();
+    const preview = screen.getByRole("link", { name: /Open PDF invoice.pdf/ });
+    expect(preview).toHaveAttribute("href", "/api/email-attachments/message/m1/0?preview=1");
+    expect(preview).toHaveAttribute("target", "_blank");
+    expect(screen.getByRole("link", { name: "Download invoice.pdf" })).toHaveAttribute(
+      "href",
+      "/api/email-attachments/message/m1/0",
+    );
   });
   const line = () => screen.getByLabelText(/^email delivery:/i);
 
