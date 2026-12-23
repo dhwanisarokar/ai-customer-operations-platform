@@ -198,7 +198,8 @@ describeDb("inbox list: search, filters, sorting, pagination", () => {
     it("filters by customer and channel", async () => {
       expect((await list({ customerId: t.customerA.id })).total).toBe(2);
       expect((await list({ channel: "IN_APP" })).total).toBe(5);
-      expect((await call(listRoute, { query: { channel: "EMAIL" } })).status).toBe(400);
+      expect((await list({ channel: "EMAIL" })).total).toBe(0);
+      expect((await call(listRoute, { query: { channel: "UNKNOWN" } })).status).toBe(400);
     });
 
     it("combines filters with AND", async () => {
