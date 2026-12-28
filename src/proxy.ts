@@ -58,5 +58,7 @@ export const config = {
     // Skip Next.js internals and static files.
     "/((?!_next|api/widget/|api/email/inbound|[^?]*\\.(?:html?|css|js(?!on)|jpe?g|webp|png|gif|svg|ttf|woff2?|ico|csv|docx?|xlsx?|zip|webmanifest)).*)",
     "/(api(?!/widget/|/email/inbound)|trpc)(.*)",
+    // Clerk's production Frontend API proxy serves scripts too; the static-file rule skips them.
+    "/__clerk/(.*)",
   ],
 };

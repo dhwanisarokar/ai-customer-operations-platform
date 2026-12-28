@@ -13,6 +13,22 @@ const runsClerk = (path: string) => matched(path) && !WIDGET_PAGE_PATTERN.test(p
 
 describe("proxy (Clerk middleware) matcher", () => {
   it.each([
+    "/__clerk/npm/@clerk/clerk-js@6/dist/clerk.browser.js",
+    "/__clerk/npm/@clerk/clerk-js@6/dist/clerk.browser.js.map",
+    "/__clerk/npm/@clerk/ui/dist/clerk.css",
+    "/__clerk/v1/client",
+  ])("routes Clerk proxy requests through middleware, including static assets: %s", (path) => {
+    expect(runsClerk(path)).toBe(true);
+  });
+
+  it.each(["/_next/static/chunks/app.js", "/logo.svg", "/unrelated.js"])(
+    "continues to skip unrelated static assets: %s",
+    (path) => {
+      expect(matched(path)).toBe(false);
+    },
+  );
+
+  it.each([
     "/widget/wk_abc123",
     "/widget/wk_abc123/",
     "/api/widget/session",
