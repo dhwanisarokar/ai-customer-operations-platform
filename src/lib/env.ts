@@ -19,6 +19,7 @@ const serverSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).default("info"),
   DATABASE_URL: z.string().min(1, "DATABASE_URL is required"),
+  DATABASE_POOL_MAX: boundedInt(20),
   REDIS_URL: z.string().min(1).optional(),
   // Read by Clerk's SDK directly; declared so misconfiguration is documented in one place.
   CLERK_SECRET_KEY: z.string().startsWith("sk_").optional(),

@@ -2,6 +2,18 @@ import { describe, expect, it } from "vitest";
 import { parseServerEnv } from "./env";
 
 describe("parseServerEnv", () => {
+  it("parses the per-process database connection limit", () => {
+    const base = { DATABASE_URL: "postgresql://localhost/db" };
+    expect(parseServerEnv({ ...base, DATABASE_POOL_MAX: "1" }).DATABASE_POOL_MAX).toBe(1);
+    expect(parseServerEnv({ ...base, DATABASE_POOL_MAX: "" }).DATABASE_POOL_MAX).toBeUndefined();
+  });
+
+  it.each(["0", "-1", "1.5", "21", "invalid"])("rejects database pool limit %s", (value) => {
+    expect(() =>
+      parseServerEnv({ DATABASE_URL: "postgresql://localhost/db", DATABASE_POOL_MAX: value }),
+    ).toThrow(/DATABASE_POOL_MAX/);
+  });
+
   it("applies defaults and accepts a valid config", () => {
     const env = parseServerEnv({ DATABASE_URL: "postgresql://localhost/db" });
     expect(env.NODE_ENV).toBe("development");
