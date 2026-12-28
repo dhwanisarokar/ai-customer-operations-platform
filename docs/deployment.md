@@ -12,7 +12,7 @@ guidance, because pricing and features change.
 | **Background worker**          | `npm run worker` (`tsx scripts/automation-worker.ts`) | Consumes the BullMQ queue (automation runs, customer-facing AI replies, email wake-ups) and runs the maintenance loop (durable domain events, retention, health heartbeat). |
 | **Migration (a release step)** | `npx prisma migrate deploy`                           | Applies pending database migrations. Run it deliberately, before the new web and worker start (section 6). Never from the web process.                                      |
 
-Shared services: **PostgreSQL with the `pgvector` extension**, **Redis**, **Clerk** (authentication), **Gemini** (AI). Nothing else is required: email stays disabled (section 12).
+Shared services: **PostgreSQL with the `pgvector` extension**, **Redis**, **Clerk** (authentication), **Gemini** (AI). The configured inbound email receiver additionally uses **Resend**; general outbound replies remain disabled (section 12).
 
 ```
 Browser ──HTTPS──▶ Web (next start) ──▶ PostgreSQL (+pgvector)
@@ -27,7 +27,13 @@ Browser ──HTTPS──▶ Web (next start) ──▶ PostgreSQL (+pgvector)
 **Requirement drivers.** The web tier holds long-lived connections (SSE streams stay open for minutes), the worker must be **always on** (it is the only thing that
 runs queued jobs, retries unpublished events and writes the heartbeat that `/api/health/background` reads), and both need the same Redis.
 
-**Recommendation: one platform with persistent processes, not serverless functions.** A container or PaaS host that offers (a) a long-running web service, (b) a
+**Current demo deployment.** The Next.js app runs on Vercel in Mumbai (`bom1`, configured in `vercel.json`), with a separate BullMQ worker on Railway built from `Dockerfile.worker`. Supabase stores the data, and Upstash provides Redis over a TLS `rediss://` URL. A separate Vercel project hosts the restricted, review-only Resend inbound receiver.
+
+For Vercel runtime traffic, use Supabase's Transaction pooler on port 6543 and `DATABASE_POOL_MAX=1`. The Railway worker uses the Session pooler on port 5432 and `DATABASE_POOL_MAX=2`. Both URLs must target the same database. The Prisma 7 `pg` adapter reads this pool limit directly; its default is 2 connections per process. Configure the same Redis instance for both deployments. Use a direct or Session pooler connection for deliberate migration runs. Set `RESEND_ATTACHMENT_API_KEY` on the main web deployment to enable authorized attachment retrieval.
+
+The worker must remain running for queued work and maintenance to progress. Free-tier quotas can stop services. Check provider usage and `/api/health/background`; a reachable dashboard alone does not establish worker health.
+
+**Alternative: one platform with persistent processes.** A container or PaaS host that offers (a) a long-running web service, (b) a
 separate always-on background worker from the same repository, and (c) a managed Redis. Render (web service, background worker, key-value store), Railway and Fly.io
 all fit; choose by the account you already have. A concrete, minimal layout:
 
@@ -39,8 +45,7 @@ all fit; choose by the account you already have. A concrete, minimal layout:
 | Redis      | the platform's managed Redis                                                                         | See section 7 (persistence and eviction policy matter for BullMQ).                                               |
 | Monitoring | any external uptime monitor                                                                          | `/api/health/background` (section 9).                                                                            |
 
-**Why not Vercel (or any function-per-request platform) for the web tier:** a request-scoped function cannot hold an SSE stream open indefinitely or host the worker.
-The worker could live elsewhere and the web tier on Vercel, but then realtime is the part that breaks first; the layout above avoids the question.
+**SSE on request-scoped hosts:** streams end when a function reaches its execution limit. The client reconnects and refetches authorized data; Redis pub/sub carries live hints rather than a replay log. Verify reconnection and resource usage on the chosen host. The persistent worker runs as its own service rather than inside an API route.
 
 **Operational complexity: moderate.** Two processes plus three external services (Postgres, Redis, Clerk) and one AI API; one migration step per release. Estimated first
 setup: half a day to a day, most of it Clerk production-domain DNS and the first migration review. Steady state is low: no queue-draining or manual failover
@@ -54,7 +59,7 @@ procedure exists; the only recurring decisions are alerts on `/api/health/backgr
   dependencies today. If your platform prunes dev dependencies after the build, run the worker and migrations from the pre-prune image or keep them installed.
 - **Prisma client generation** is automatic (`postinstall`: `prisma generate` into `src/generated/prisma`, which is git-ignored). Run `npm run db:generate` after any schema change.
 - `npm run build` needs **`NEXT_PUBLIC_*` variables at build time** (they are inlined into the browser bundle). It does not need runtime secrets and does not read the database.
-- There is **no Dockerfile** in the repository. A buildpack-style build (`npm ci && npm run build`, then the start commands above) is sufficient.
+- `Dockerfile.worker` builds the persistent worker. The Vercel web project uses the Next.js build; other web hosts can use `npm ci && npm run build`, then `npm start`.
 
 ## 4. Environment variables by process
 
@@ -87,9 +92,7 @@ is present but malformed (a Clerk secret that does not start with `sk_`, an unkn
 
 - **Extension:** `pgvector`. The knowledge-base migration runs `CREATE EXTENSION vector`; the database role used for migrations must be allowed to (Supabase allows it).
 - **Encoding:** the database must be **UTF-8**. A migration (`20261015000000_email_inbound_hardening`) refuses to run otherwise. Check with `SHOW server_encoding;`. CI creates a fresh `UTF8`, collation-`C` database and applies the whole chain to it.
-- **Connections:** run `prisma migrate deploy` over a **direct (session-capable) connection**, not a transaction pooler: migrations use DDL and advisory locks. For the running web and worker, a direct connection
-  is the verified configuration (the application uses `pg` through `@prisma/adapter-pg`, one pool per process, advisory locks are transaction-scoped). Running behind a transaction-mode pooler (for example
-  Supabase's port 6543) was **not** verified; if you choose it, test the whole flow before relying on it.
+- **Connections:** run `prisma migrate deploy` over a direct or Session pooler connection rather than a Transaction pooler; migration tooling uses advisory locks. The current deployment uses the Transaction pooler (6543) for Vercel runtime queries and the Session pooler (5432) for the Railway worker. The application uses `pg` through `@prisma/adapter-pg`, with one small pool per process. Check the complete flow after changes to pool settings; sustained-load capacity has not been measured.
 - **Never** run `prisma db push`, `prisma migrate reset` or `prisma migrate dev` against a shared database (the last one can offer to reset it).
 
 ## 6. Releasing: migrations as a separate, controlled step
@@ -176,14 +179,14 @@ PostgreSQL holds all business data; Redis holds only transient job state. Back u
 
 **Phase E added a Resend adapter, and live delivery is still disabled.** `EMAIL_PROVIDER` accepts `fake` and `resend`; the adapter has only ever run against a mocked API, its readiness is `declared` (production refuses to send with it: `not_verified_for_production`), receiving mail is implemented and tested only against a mock (every message is held for review, see the readiness document), and nothing here is to be configured on a real deployment. The same webhook endpoint (`/api/email/inbound`) and signing secret serve delivery events and inbound notifications; the platform domain needs an MX record at Resend only at activation. When activation is approved (docs/email-provider-readiness.md, "The Resend adapter"), the web process needs `EMAIL_PROVIDER=resend`, `EMAIL_PLATFORM_DOMAIN`, `EMAIL_PROVIDER_API_KEY` (starts with `re_`) and `EMAIL_WEBHOOK_SECRET` (`whsec_...`); the worker needs `EMAIL_PROVIDER=resend` and `EMAIL_PROVIDER_API_KEY`. Both apply the same checks at startup and refuse to start with a missing or malformed value, naming only variable names.
 
-Email must stay off in every deployment until a real adapter is verified and approved (`docs/email-provider-readiness.md`). Enforcement, in layers: leave `EMAIL_PROVIDER` and `EMAIL_PLATFORM_DOMAIN` **unset**; `EMAIL_PROVIDER` accepts only `fake`; the fake
-is refused by environment validation, by the sender and by the capability policy in production; the only `EmailProvider` implementation in the code is the fake (`src/server/email/production-boundary.test.ts` fails if that changes); organizations cannot enable email
-without a configured provider and domain.
+The current live email path is a separate review-only Resend receiver for one explicitly configured organization. It authenticates webhook signatures and uses a restricted database login to queue notifications and create held-review records. It does not send replies or provision mailboxes for new organizations.
+
+General outbound replies remain deferred under the provider capability policy. Keep their configuration disabled until separately verified and approved; see [provider readiness](email-provider-readiness.md). The fake provider is for local tests and is refused in production. Attachment retrieval in the main app uses the separate `RESEND_ATTACHMENT_API_KEY` setting and does not enable outbound sending.
 
 ## 13. Known gaps
 
-- No Dockerfile or platform manifest; the guide above is the contract.
-- The Clerk sign-in flow under the strict CSP could not be driven with real credentials here; use `CSP_REPORT_ONLY=true` for the first deployment.
+- The worker Dockerfile and Vercel region configuration are versioned; provisioning, secrets, and service links are still configured through provider dashboards.
+- Interactive Clerk authentication is not covered by CI. Verify sign-in and sign-up after deployment or CSP changes.
 - Per-organization `frame-ancestors` for the widget is not implemented (section 8).
-- Behaviour behind a transaction-mode database pooler and under a Redis failover was not exercised.
+- Redis failover, sustained-load capacity, and cloud-provider outage recovery have not been validated.
 - CI cannot run the Clerk-dependent flows; it runs the unit/integration suites, the real BullMQ tests, a fresh-database migration check and the production smoke script.

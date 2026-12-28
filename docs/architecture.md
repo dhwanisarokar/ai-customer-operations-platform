@@ -14,7 +14,8 @@ flowchart TB
     Portal["Customer portal<br/>(Clerk + explicit customer link)"]
   end
 
-  EmailProv["Email provider adapter<br/>IN-MEMORY FAKE only:<br/>no real email is delivered"]
+  EmailProv["Email provider adapter<br/>Resend integration;<br/>fake provider in local tests"]
+  Receiver["Separate review-only receiver<br/>Restricted database operations"]
 
   subgraph Web["Next.js web process"]
     Routes["API routes<br/>(validate with Zod, call a service)"]
@@ -45,7 +46,8 @@ flowchart TB
   Staff -->|"Clerk"| Routes
   Portal -->|"Clerk"| Routes
   Widget -->|"visitor token"| Routes
-  EmailProv -->|"inbound webhook<br/>(signature verified)"| Routes
+  EmailProv -->|"live inbound webhook<br/>(signature verified)"| Receiver
+  Receiver -->|"queue and held review"| DB
 
   Routes --> Ctx --> Services --> Repos
   Repos -->|"a change and its event or email send<br/>are written in one transaction"| DB
@@ -69,7 +71,7 @@ flowchart TB
 
 PostgreSQL is the source of truth: Redis carries job ids and realtime hints only, so a lost job is recreated from the database. The AI layer never
 executes a state-changing action on its own: a mutating tool call waits for a person's approval and then runs through the same services and authorization.
-The email provider is an in-memory fake: no real email is delivered.
+The live Resend receiver stores incoming mail for one configured organization in held review through restricted database operations. General outbound replies remain deferred. Local email tests use an in-memory fake provider.
 
 ```text
 src/
@@ -93,7 +95,7 @@ src/
 - Services own authorization and tenant scoping. Data access never trusts client-supplied org ids.
 - All external input is validated with Zod. Environment is validated once in `src/lib/env.ts`.
 - Logging goes through `src/lib/logger.ts` (Pino, structured, secrets redacted).
-- The AI provider is only reachable through a dedicated service abstraction (to be added).
+- The AI provider is reached through the dedicated AI layer.
 
 ## Current surface
 
@@ -129,6 +131,6 @@ src/
 - Customer portal: [portal](portal.md), ADR [014](decisions/014-customer-portal-identity-linking.md). A third
   authorization context (an authenticated customer, via an explicit invitation-created link) next to staff and
   anonymous visitors; conversations reuse the existing domain through a `portal` actor.
-- Email channel (Phase 9; only an in-memory fake provider exists, so no real email is sent): [email](email.md), ADR
+- Email channel (Resend inbound review is live for one configured organization; general outbound replies remain deferred): [email](email.md), ADR
   [015](decisions/015-email-channel-and-provider-adapter.md). `EMAIL` conversations, per-organization
   addresses and a narrow provider adapter. Inbound processing exists (9.2, `POST /api/email/inbound`), and staff replies go out through the outbound outbox described next (9.3 to 9.7). Domain events are durable (transactional outbox, ADR [016](decisions/016-durable-domain-events.md)) for every channel's messages and conversations; outbound email is a durable outbox with at-least-once workers and no blind resend ([email-outbound](email-outbound.md), ADR [017](decisions/017-outbound-email-outbox.md)); housekeeping runs in the worker and its health is `GET /api/health/background` ([email-operations](email-operations.md)). The provider-neutral adapter contract: [email-adapter-contract](email-adapter-contract.md).
