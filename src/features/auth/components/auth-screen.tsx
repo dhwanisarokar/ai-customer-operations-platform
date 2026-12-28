@@ -93,24 +93,31 @@ const features = [
 export function AuthScreen({ mode }: { mode: "sign-in" | "sign-up" }) {
   const signIn = mode === "sign-in";
   return (
-    <main className="bg-background grid min-h-dvh lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
-      <aside className="relative hidden flex-col justify-between bg-teal-950 px-10 py-10 text-teal-50 lg:flex xl:px-16">
-        <Link href="/" className="flex w-fit items-center gap-3 font-semibold tracking-tight">
+    <main className="bg-background grid h-dvh min-h-0 overflow-hidden lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
+      <aside
+        aria-label="About Customer Ops"
+        tabIndex={0}
+        className="relative hidden min-h-0 flex-col gap-5 overflow-y-auto overscroll-contain bg-teal-950 px-10 py-6 text-teal-50 focus-visible:outline-2 focus-visible:outline-offset-[-4px] focus-visible:outline-teal-300 lg:flex xl:px-16"
+      >
+        <Link
+          href="/"
+          className="flex w-fit shrink-0 items-center gap-3 font-semibold tracking-tight"
+        >
           <span className="flex size-9 items-center justify-center rounded-xl border border-teal-300/25 bg-teal-900">
             <Layers aria-hidden className="size-5" />
           </span>
           Customer Ops
         </Link>
-        <div className="my-16 max-w-md space-y-10">
+        <div className="my-auto max-w-md shrink-0 space-y-7">
           <div className="space-y-5">
-            <h1 className="text-4xl leading-tight font-medium tracking-tight xl:text-5xl">
+            <h1 className="text-4xl leading-tight font-medium tracking-tight xl:text-[2.75rem]">
               A little clarity for every customer conversation.
             </h1>
             <p className="max-w-sm text-base leading-7 text-teal-100/75">
               Bring your inbox, knowledge and workflows into one workspace.
             </p>
           </div>
-          <ul className="space-y-6">
+          <ul className="space-y-4">
             {features.map(({ icon: Icon, title, description }) => (
               <li key={title} className="flex gap-4">
                 <Icon aria-hidden className="mt-1 size-5 shrink-0 text-teal-300" />
@@ -122,22 +129,22 @@ export function AuthScreen({ mode }: { mode: "sign-in" | "sign-up" }) {
             ))}
           </ul>
         </div>
-        <p className="text-xs text-teal-100/55">AI Customer Operations Platform</p>
+        <p className="shrink-0 text-xs text-teal-100/55">AI Customer Operations Platform</p>
       </aside>
 
       <section
         aria-label={signIn ? "Sign in" : "Create account"}
-        className="flex min-w-0 flex-col px-5 py-7 sm:px-10"
+        className="flex min-h-0 min-w-0 flex-col overflow-y-auto overscroll-contain px-4 py-4 sm:px-8"
       >
         <Link
           href="/"
-          className="mb-8 flex w-fit items-center gap-2 text-sm font-semibold lg:hidden"
+          className="mb-3 flex w-fit shrink-0 items-center gap-2 text-sm font-semibold lg:hidden"
         >
           <Layers aria-hidden className="text-primary size-5" />
           Customer Ops
         </Link>
-        <div className="mx-auto flex w-full max-w-[26rem] flex-1 flex-col justify-center py-8 sm:py-14">
-          <div className="bg-card rounded-2xl border p-6 shadow-sm sm:p-8">
+        <div className="mx-auto my-auto w-full max-w-[26rem] shrink-0 py-1">
+          <div className="bg-card rounded-2xl border p-5 shadow-sm sm:p-6">
             {signIn ? (
               <SignIn appearance={appearance} routing="path" path="/sign-in" signUpUrl="/sign-up" />
             ) : (
