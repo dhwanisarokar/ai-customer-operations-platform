@@ -1,4 +1,5 @@
 import { ImageResponse } from "next/og";
+import { BrandMark } from "@/components/shared/brand-mark";
 import { site } from "@/lib/site";
 
 export const alt = "Customer Ops — AI assistance, shared inbox, and support automation";
@@ -20,7 +21,12 @@ export default function Image() {
         borderTop: "16px solid #103835",
       }}
     >
-      <div style={{ display: "flex", fontSize: 28, fontWeight: 700 }}>Customer Ops</div>
+      <div
+        style={{ display: "flex", alignItems: "center", gap: 18, fontSize: 28, fontWeight: 700 }}
+      >
+        <BrandMark size={56} />
+        Customer Ops
+      </div>
       <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
         <div
           style={{
