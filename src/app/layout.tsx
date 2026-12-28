@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import type { ReactNode } from "react";
+import { site } from "@/lib/site";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -14,8 +15,24 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "AI Customer Operations Platform",
-  description: "AI-powered customer operations for multi-tenant teams.",
+  metadataBase: new URL(site.url),
+  title: { default: site.name, template: `%s | ${site.name}` },
+  description: site.description,
+  // Only explicitly public pages opt into indexing.
+  robots: { index: false, follow: false },
+  openGraph: {
+    type: "website",
+    locale: "en_US",
+    siteName: site.name,
+    title: site.name,
+    description: site.description,
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: site.name,
+    description: site.description,
+    images: [{ url: "/opengraph-image", alt: site.name }],
+  },
 };
 
 // Deliberately free of authentication: the public widget (/widget) shares this layout. Clerk lives in
