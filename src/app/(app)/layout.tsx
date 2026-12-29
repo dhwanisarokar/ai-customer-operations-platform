@@ -1,4 +1,5 @@
 import { ClerkProvider } from "@clerk/nextjs";
+import { ui } from "@clerk/ui";
 
 /**
  * The authenticated application (home, sign-in/up, dashboard). Clerk is scoped to this route group on
@@ -13,6 +14,8 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   return (
     <ClerkProvider
       dynamic
+      ui={ui}
+      prefetchUI={false}
       localization={{
         signIn: {
           start: {

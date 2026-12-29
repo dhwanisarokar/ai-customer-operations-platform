@@ -4,6 +4,7 @@ import { SignIn, SignUp } from "@clerk/nextjs";
 import { BookOpen, Inbox, Layers, Workflow } from "lucide-react";
 import Link from "next/link";
 import type { ComponentProps } from "react";
+import { Skeleton } from "@/components/ui/skeleton";
 
 const appearance = {
   variables: {
@@ -90,6 +91,26 @@ const features = [
   },
 ];
 
+function AuthFormLoading({ signIn }: { signIn: boolean }) {
+  return (
+    <div role="status" aria-live="polite" className="space-y-6 py-3">
+      <div className="space-y-2 text-center">
+        <p className="text-lg font-semibold">{signIn ? "Welcome back" : "Create an account"}</p>
+        <p className="text-muted-foreground text-sm">Loading secure sign-in…</p>
+      </div>
+      <div aria-hidden="true" className="space-y-5">
+        <Skeleton className="h-12 w-full" />
+        <Skeleton className="mx-auto h-3 w-12" />
+        <div className="space-y-2">
+          <Skeleton className="h-3 w-24" />
+          <Skeleton className="h-11 w-full" />
+        </div>
+        <Skeleton className="h-11 w-full" />
+      </div>
+    </div>
+  );
+}
+
 export function AuthScreen({ mode }: { mode: "sign-in" | "sign-up" }) {
   const signIn = mode === "sign-in";
   return (
@@ -146,9 +167,21 @@ export function AuthScreen({ mode }: { mode: "sign-in" | "sign-up" }) {
         <div className="mx-auto my-auto w-full max-w-[26rem] shrink-0 py-1">
           <div className="bg-card rounded-2xl border p-5 shadow-sm sm:p-6">
             {signIn ? (
-              <SignIn appearance={appearance} routing="path" path="/sign-in" signUpUrl="/sign-up" />
+              <SignIn
+                appearance={appearance}
+                routing="path"
+                path="/sign-in"
+                signUpUrl="/sign-up"
+                fallback={<AuthFormLoading signIn />}
+              />
             ) : (
-              <SignUp appearance={appearance} routing="path" path="/sign-up" signInUrl="/sign-in" />
+              <SignUp
+                appearance={appearance}
+                routing="path"
+                path="/sign-up"
+                signInUrl="/sign-in"
+                fallback={<AuthFormLoading signIn={false} />}
+              />
             )}
           </div>
         </div>
